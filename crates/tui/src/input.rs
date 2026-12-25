@@ -5,6 +5,10 @@ use std::time::Duration;
 use std::{io, thread};
 
 use ratatui::crossterm::event::{self, Event};
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::Errno;
+use rustix::stdio::stdin;
+use rustix::termios::{isatty, tcgetattr};
 
 use crate::event::AppEvent;
 
@@ -21,6 +25,8 @@ impl Keyboard {
     pub fn start(events: Sender<AppEvent>) -> Arc<Self> {
         let keyboard = Arc::new(Self::default());
         let reader = Arc::clone(&keyboard);
+        let on_hangup = events.clone();
+        thread::spawn(move || watch_for_hangup(&on_hangup));
         thread::spawn(move || reader.read(&events));
         keyboard
     }
@@ -73,4 +79,20 @@ fn next_event() -> io::Result<Option<AppEvent>> {
         Event::FocusGained => Some(AppEvent::Focused),
         Event::FocusLost | Event::Mouse(_) => None,
     })
+}
+
+// Reading from a closed terminal spins forever inside the input library, so this notices it.
+fn watch_for_hangup(events: &Sender<AppEvent>) {
+    let input = stdin();
+    if !isatty(input) {
+        return;
+    }
+    let mut asked = [PollFd::new(&input, PollFlags::empty())];
+    while let Err(Errno::INTR) = poll(&mut asked, None) {}
+    let _ = events.send(AppEvent::InputClosed);
+}
+
+/// A terminal that hung up answers every question with an input/output error.
+pub fn is_terminal_gone() -> bool {
+    matches!(tcgetattr(stdin()), Err(Errno::IO))
 }

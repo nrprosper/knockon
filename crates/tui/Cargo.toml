@@ -12,6 +12,7 @@ knockon-client.workspace = true
 knockon-git.workspace = true
 knockon-protocol.workspace = true
 ratatui.workspace = true
+rustix = { workspace = true, features = ["event", "stdio", "termios"] }
 
 [dev-dependencies]
 insta.workspace = true

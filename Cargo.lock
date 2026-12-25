@@ -658,6 +658,7 @@ dependencies = [
  "knockon-git",
  "knockon-protocol",
  "ratatui",
+ "rustix",
 ]
 
 [[package]]

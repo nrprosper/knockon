@@ -1,6 +1,6 @@
 use std::io::{self, stdout};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{self, Command, Stdio};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
@@ -19,7 +19,7 @@ use crate::app::{App, Message};
 use crate::editor::{Editor, missing_editor};
 use crate::effect::Effect;
 use crate::event::AppEvent;
-use crate::input::Keyboard;
+use crate::input::{Keyboard, is_terminal_gone};
 use crate::jobs::Jobs;
 use crate::theme::Theme;
 use crate::{text, view};
@@ -33,6 +33,10 @@ type OnClientEvent = Box<dyn Fn(ClientEvent) + Send>;
 pub fn run(root: &Path, connect: impl FnOnce(OnClientEvent) -> Client) -> io::Result<()> {
     let mut terminal = open_terminal()?;
     let result = show(&mut terminal, root, connect);
+    // There is nothing left to restore then, and libraries crash when they try.
+    if is_terminal_gone() {
+        process::exit(1);
+    }
     close_terminal()?;
     result
 }
@@ -133,7 +137,7 @@ impl Runner<'_> {
                         commit = self.repository.interactive();
                         commit.arg("commit");
                     }
-                    self.lend_terminal(commit)?;
+                    self.lend_terminal(commit, true)?;
                 }
             }
         }
@@ -154,7 +158,7 @@ impl Runner<'_> {
         let mut command = editor.command(&path, line);
         command.current_dir(self.repository.root());
         if editor.needs_terminal() {
-            return self.lend_terminal(command);
+            return self.lend_terminal(command, false);
         }
         self.open_alongside(command);
         Ok(())
@@ -171,11 +175,18 @@ impl Runner<'_> {
     }
 
     /// Gives the whole terminal to another program until it exits.
-    fn lend_terminal(&mut self, mut command: Command) -> io::Result<()> {
+    fn lend_terminal(&mut self, mut command: Command, explains_failure: bool) -> io::Result<()> {
         close_terminal()?;
-        let result = self.keyboard.lend(|| command.status());
+        let result = self.keyboard.lend(|| {
+            let status = command.status()?;
+            // A hook's reason would vanish with the program's output.
+            if explains_failure && !status.success() {
+                println!("\nPress enter to go back to knockon.");
+                io::stdin().read_line(&mut String::new())?;
+            }
+            Ok(())
+        });
         *self.terminal = open_terminal()?;
-        self.terminal.clear()?;
         if let Err(error) = result {
             self.app.message = Some(problem(&command, &error));
         }
