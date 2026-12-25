@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+mod refactors;
 mod replace;
 mod support;
 
@@ -315,6 +316,7 @@ fn an_edit_made_while_indexing_reaches_the_engine() {
     let file = project.root.join("a.ts");
     let options = Options {
         trust_file: project.trust_file(),
+        history_file: project.history_file(),
         root: project.root.clone(),
         endpoint: project.endpoint.clone(),
         idle_timeout: LONG,

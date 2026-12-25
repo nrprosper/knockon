@@ -292,7 +292,7 @@ impl NativeEngine {
             .try_for_each(|config| self.adjust_config(config))
     }
 
-    fn is_adjusted(&self, file: &Path) -> bool {
+    pub(super) fn is_adjusted(&self, file: &Path) -> bool {
         lock(&self.adjusted).contains_key(file)
     }
 }
@@ -319,8 +319,12 @@ fn initialize(server: &Rpc, root: &Path) -> Result<(), EngineError> {
                 "hover": { "contentFormat": ["markdown"] },
                 "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
                 "diagnostic": {},
+                "rename": {},
             },
-            "workspace": { "didChangeWatchedFiles": { "dynamicRegistration": false } },
+            "workspace": {
+                "didChangeWatchedFiles": { "dynamicRegistration": false },
+                "fileOperations": { "willRename": true },
+            },
         },
         "initializationOptions": {
             "userPreferences": { "disableAutomaticTypeAcquisition": true },

@@ -12,7 +12,7 @@ The interface holds no code intelligence. It asks Git directly, so Git keeps wor
 
 ## Crates
 
-`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon, and `tui` uses `git` directly. Only the `knockon` binary knows them all. A test enforces this.
+`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon. `refactor` plans edits with `engine` and `git`, and is the only crate that writes project files, and `tui` uses `git` directly. Only the `knockon` binary knows them all. A test enforces this.
 
 ## Protocol
 
@@ -69,6 +69,24 @@ The `nest` crate asks Git which files hold NestJS decorators, reads their syntax
 - **Memory.** Syntax is kept until a file's text changes, so reading the app again only parses what was edited.
 
 **Not covered yet:** GraphQL resolvers, WebSocket gateways and `@RequestMapping` have no routes here. Interceptors and pipes aren't linked to routes. Versions sent in a header or media type aren't shown.
+
+## Refactoring
+
+The `refactor` crate turns a request into a **plan**: the old and new text of each file, perhaps a move, and notes about places it leaves alone. Planning writes nothing.
+
+1. **Plan.** The engine suggests edits for renames and moves. knockon adds what it leaves out, and works out parameter changes by itself.
+2. **Preview.** The daemon sends the plan as a patch, then checks the new code in memory and sends what it would break: type errors, missing providers and lost routes.
+3. **Confirm.** Only `Apply` with the number of a plan writes. The daemon keeps the last 8 plans, and each can be written once.
+4. **Write.** If any file differs from the preview, nothing is written. The undo is saved first, then each file is replaced in one step. If one fails, the others are put back.
+5. **Undo** is a plan too, with its own preview. The last 10 are kept in `$XDG_STATE_HOME/knockon/refactors`, readable only by the user.
+
+What knockon adds to the engine:
+
+- **Renames** go on where the engine would write `Client as User` in a barrel. Usages are compared before and after, to find names that would silently mean something else.
+- **Moves** also update `jest.mock`, `vi.mock`, `require` and `import()`, and keep path aliases such as `@common`.
+- **Parameters** change in the function, in the interfaces and classes that share it, and in every call.
+
+**Not possible yet:** moving one symbol to another file, moving a folder with its own `package.json` or `tsconfig.json`, and changing overloaded functions. A call that spreads its arguments may only get a note. Edits to `paths` in some `tsconfig.json` files are left to you, with a note.
 
 ## The project's own TypeScript
 

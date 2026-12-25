@@ -12,15 +12,15 @@ cp -r fixtures/nest-sample "$work/project"
 git -C "$work/project" init --quiet
 echo 'node_modules/' > "$work/project/.gitignore"
 git -C "$work/project" add --all
-# These two edit files and put them back, so each gets its own committed copy.
-for what in impact nest; do
+# These edit files and put them back, so each gets its own committed copy.
+for what in impact nest refactor; do
   cp -r "$work/project" "$work/$what"
   git -C "$work/$what" -c user.name=Ada -c user.email=ada@example.com -c commit.gpgSign=false commit --quiet --message "chore: save"
 done
-fingerprint() { (cd "$work" && find project impact nest -name .git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
+fingerprint() { (cd "$work" && find project impact nest refactor -name .git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
 
 before=$(fingerprint)
-for what in usages git code problems impact nest; do
+for what in usages git code problems impact nest refactor; do
   project=project
   if [[ -d $work/$what ]]; then project=$what; fi
   strace --follow-forks --quiet=all --trace=socket,connect,execve --string-limit=400 --output="$work/trace-$what" \
@@ -30,13 +30,14 @@ done
 wait
 after=$(fingerprint)
 
-for what in usages code problems impact nest; do
+for what in usages code problems impact nest refactor; do
   grep --quiet "Files:" "$work/report-$what" || { echo "The daemon never became ready"; cat "$work/report-$what"; exit 1; }
   grep --quiet "AF_UNIX" "$work/trace-$what" || { echo "The trace saw no sockets at all"; exit 1; }
 done
 grep --quiet 'execve(.*"git".*"status"' "$work/trace-git" || { echo "The interface never asked Git"; exit 1; }
 grep --quiet 'execve(.*"git".*"diff"' "$work/trace-impact" || { echo "The impact never asked Git for the edits"; exit 1; }
 grep --quiet --extended-regexp '^Routes: [1-9]' "$work/report-nest" || { echo "No routes were found"; exit 1; }
+grep --quiet --extended-regexp '^Files written: [1-9]' "$work/report-refactor" || { echo "No refactoring was written and undone"; exit 1; }
 own_typescript='typescript/lib/tsc\.js.*"--noEmit"'
 grep --quiet "$own_typescript" "$work/trace-problems" || { echo "The project's own TypeScript never ran"; exit 1; }
 if grep --extended-regexp "AF_INET|AF_NETLINK|execve\(.*(npm|node|curl|wget)\"" "$work"/trace-* | grep --invert-match "$own_typescript"; then

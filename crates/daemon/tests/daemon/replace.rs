@@ -73,10 +73,11 @@ fn an_older_daemon_that_nobody_else_uses_is_replaced() {
     let project = Project::new();
     let old = old_daemon(&project, 1);
     let launches = Arc::new(AtomicU32::new(0));
-    let (root, endpoint, trust_file) = (
+    let (root, endpoint, trust_file, history_file) = (
         project.root.clone(),
         project.endpoint.clone(),
         project.trust_file(),
+        project.history_file(),
     );
     let counter = Arc::clone(&launches);
     let connection = project.connect_or_launch(Box::new(move || {
@@ -86,6 +87,7 @@ fn an_older_daemon_that_nobody_else_uses_is_replaced() {
             endpoint: endpoint.clone(),
             idle_timeout: Duration::from_secs(60),
             trust_file: trust_file.clone(),
+            history_file: history_file.clone(),
         };
         thread::spawn(|| serve(options, |_| Ok(Arc::new(FakeEngine::default()) as _)));
         Ok(())

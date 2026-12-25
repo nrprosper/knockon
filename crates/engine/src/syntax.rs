@@ -1,4 +1,5 @@
 use std::iter;
+use std::ops::Range;
 
 /// The parts of TypeScript that something here looks at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +19,9 @@ pub enum Kind {
     Parameter,
     Decorator,
     Property,
+    PropertySignature,
     Method,
+    MethodSignature,
     Constructor,
     Getter,
     TypeName,
@@ -28,6 +31,7 @@ pub enum Kind {
     Element,
     Call,
     New,
+    Super,
     TypeCast,
     Brackets,
     Function,
@@ -49,8 +53,10 @@ pub enum Kind {
     EnumMember,
     Import,
     ImportStar,
+    ImportClause,
     ImportName,
     Export,
+    ExportName,
     Extends,
     Assignment,
     Shorthand,
@@ -108,6 +114,19 @@ impl Syntax {
     pub fn root(&self) -> Option<Node<'_>> {
         // The first node is only a placeholder.
         self.node(1)
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf16_lossy(&self.units)
+    }
+
+    /// The smallest node at a line and column, both from 1.
+    pub fn at(&self, line: u32, column: u32) -> Option<Node<'_>> {
+        let line = self.lines.get(line.checked_sub(1)? as usize)?;
+        let offset = line + column.checked_sub(1)?;
+        let holds =
+            |node: &RawNode| node.kind != Kind::List && (node.start..node.end).contains(&offset);
+        self.node(self.nodes.iter().rposition(holds)?)
     }
 
     /// The same number names the same node each time the text is read.
@@ -206,6 +225,16 @@ impl<'a> Node<'a> {
         let raw = self.raw();
         let units = self.syntax.units.get(raw.start as usize..raw.end as usize);
         raw.start + skip_blanks(units.unwrap_or_default())
+    }
+
+    /// From its first letter to its last, in UTF-16 units.
+    pub fn range(self) -> Range<u32> {
+        self.start()..self.raw().end
+    }
+
+    /// The same with the blanks and comments before it.
+    pub fn full_range(self) -> Range<u32> {
+        self.raw().start..self.raw().end
     }
 
     /// The line and column, both from 1.

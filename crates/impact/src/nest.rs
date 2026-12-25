@@ -25,6 +25,12 @@ pub fn paths_of(root: &Path, edits: &Edits) -> Vec<PathBuf> {
     paths.map(|path| root.join(path)).collect()
 }
 
+/// Whether an edited file says anything to Nest.
+pub fn is_edited(edits: &Edits) -> bool {
+    let mut texts = edits.files.iter().flat_map(|edit| [&edit.old, &edit.new]);
+    texts.any(|text| text.as_ref().is_some_and(|text| has_nest(text)))
+}
+
 impl Nests {
     pub fn read(compared: &Compared<'_>, edited: &[PathBuf]) -> Result<Self, ImpactError> {
         let read = |version: &Version| {

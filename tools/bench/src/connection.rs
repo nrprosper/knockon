@@ -170,6 +170,7 @@ impl Connection {
                 Response::Problems(page) => page.last,
                 Response::Impact(page) => page.last,
                 Response::Nest(page) => page.last,
+                Response::Plan(_) => false,
                 _ => true,
             };
             responses.push(response);

@@ -2,10 +2,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use knockon_protocol::{
-    ClientMessage, Confirmation, ErrorKind, Failure, ImpactPage, ImpactScope, Location, NestPage,
-    OutlineSymbol, Problem, ProblemsPage, Query, Response, ServerMessage, Symbol, SymbolKind,
-    UsagesPage,
+    Applied, ClientMessage, Confirmation, ErrorKind, Failure, ImpactPage, ImpactScope, Location,
+    NestPage, OutlineSymbol, Plan, PlanNote, Problem, ProblemsPage, Query, Response, ServerMessage,
+    Signature, Symbol, SymbolKind, UsagesPage,
 };
+
+type Texts = Vec<(PathBuf, String, String)>;
 
 /// Answers like the real daemon, but finds names by comparing words.
 #[derive(Default)]
@@ -20,6 +22,16 @@ pub struct Daemon {
     pub staged_impact: Vec<ImpactPage>,
     pub nest: Vec<NestPage>,
     pub asked: Vec<Query>,
+    pub notes: Vec<PlanNote>,
+    /// What a refactoring breaks.
+    pub broken: Vec<ImpactPage>,
+    /// Why the next plan can't be written.
+    pub write_failure: Option<String>,
+    /// The files of each plan, as they were and as they would be.
+    plans: Vec<Texts>,
+    written: Vec<Texts>,
+    moved: Option<(PathBuf, PathBuf)>,
+    undoes: Option<u64>,
 }
 
 impl Daemon {
@@ -134,7 +146,93 @@ impl Daemon {
                 pages.map(Response::Impact).collect()
             }
             Query::Nest => self.nest.iter().cloned().map(Response::Nest).collect(),
+            Query::Rename {
+                file,
+                line,
+                column,
+                name,
+            } => {
+                let old = word_at(&file, line, column);
+                let mut texts: Texts = Vec::new();
+                for place in uses(root, &old).into_iter().rev() {
+                    if texts.last().is_none_or(|(file, ..)| *file != place.file) {
+                        let text = fs::read_to_string(&place.file).unwrap();
+                        texts.push((place.file.clone(), text.clone(), text));
+                    }
+                    let text = &mut texts.last_mut().unwrap().2;
+                    let lines = text.split_inclusive('\n').take(place.line as usize - 1);
+                    let start = lines.map(str::len).sum::<usize>() + place.column as usize - 1;
+                    text.replace_range(start..start + old.len(), &name);
+                }
+                texts.reverse();
+                self.plan(root, format!("Rename {old} to {name}"), texts)
+            }
+            Query::Move { from, to } => {
+                let short = |file: &Path| file.strip_prefix(root).unwrap().display().to_string();
+                let title = format!("Move {} to {}", short(&from), short(&to));
+                self.moved = Some((from, to));
+                self.plan(root, title, Vec::new())
+            }
+            Query::Signature { file, line, column } => {
+                one(Response::Signature(self.signature(file, line, column)))
+            }
+            Query::ChangeSignature { .. } => self.plan(root, "Change it".to_owned(), Vec::new()),
+            Query::Undo => match self.written.pop() {
+                Some(texts) => {
+                    self.undoes = Some(self.plans.len() as u64);
+                    let back = texts.into_iter().map(|(file, old, new)| (file, new, old));
+                    self.plan(root, "Undo it".to_owned(), back.collect())
+                }
+                None => one(refused("There is no refactoring to undo")),
+            },
+            Query::Apply { plan } => {
+                if let Some(reason) = self.write_failure.take() {
+                    return one(refused(&reason));
+                }
+                let texts = self.plans[usize::try_from(plan).unwrap()].clone();
+                for (file, _, new) in &texts {
+                    fs::write(file, new).unwrap();
+                }
+                let files = u32::try_from(texts.len()).unwrap();
+                // Undoing isn't something to undo.
+                if self.undoes.take() != Some(plan) {
+                    self.written.push(texts);
+                }
+                let moved = self.moved.take();
+                if let Some((from, to)) = &moved {
+                    fs::create_dir_all(to.parent().unwrap()).unwrap();
+                    fs::rename(from, to).unwrap();
+                }
+                one(Response::Applied(Applied {
+                    title: "Done".to_owned(),
+                    files,
+                    moved,
+                }))
+            }
             Query::Status | Query::Unknown => Vec::new(),
+        }
+    }
+
+    fn plan(&mut self, root: &Path, title: String, texts: Texts) -> Vec<Response> {
+        let plan = Response::Plan(Plan {
+            id: self.plans.len() as u64,
+            title,
+            patch: patch(root, &texts),
+            files: u32::try_from(texts.len()).unwrap(),
+            notes: self.notes.clone(),
+        });
+        self.plans.push(texts);
+        let pages = self.broken.iter().cloned().map(Box::new);
+        let mut responses = vec![plan];
+        responses.extend(pages.map(Response::Impact));
+        responses
+    }
+
+    fn signature(&self, file: PathBuf, line: u32, column: u32) -> Signature {
+        Signature {
+            name: word_at(&file, line, column),
+            location: Location { file, line, column },
+            parameters: vec!["id: number".to_owned(), "deep?: boolean".to_owned()],
         }
     }
 
@@ -158,6 +256,28 @@ pub fn problem(file: PathBuf, line: u32, columns: (u32, u32), message: &str) -> 
         code: 2339,
         message: message.to_owned(),
     }
+}
+
+fn refused(reason: &str) -> Response {
+    Response::Failed(Failure {
+        error: ErrorKind::InvalidRequest,
+        message: reason.to_owned(),
+    })
+}
+
+// Enough for texts where lines only change and never come or go.
+fn patch(root: &Path, texts: &Texts) -> String {
+    let mut patch = String::new();
+    for (file, old, new) in texts {
+        let name = file.strip_prefix(root).unwrap().display();
+        patch += &format!("diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n");
+        for (line, (old, new)) in (1..).zip(old.lines().zip(new.lines())) {
+            if old != new {
+                patch += &format!("@@ -{line} +{line} @@\n-{old}\n+{new}\n");
+            }
+        }
+    }
+    patch
 }
 
 fn text_of(place: &Location) -> String {

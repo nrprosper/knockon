@@ -129,6 +129,25 @@ The same repository, which holds 83 modules, 1,196 providers and 578 routes. Thi
 - **Most of the time** goes into asking the engine what names stand for. Everything else takes about 0.15 s.
 - **Memory** settles at 4.6 GB, which is above the suggested 4 GB.
 
+## Refactoring on a large monorepo
+
+The same repository. *Preview* is the time until the diff is on screen, and *checked* until everything it could break is known. There are few runs of each, so these numbers show the size of the wait. They have no target yet.
+
+| Plan | Runs | Preview, p50 | Preview, worst | Checked, p50 | Checked, worst |
+|---|---|---|---|---|---|
+| Rename, rare symbols | 4 | 0.47 s | 1.32 s | 0.78 s | 1.74 s |
+| Rename, common symbols | 4 | 0.12 s | 1.01 s | 0.18 s | 7.24 s |
+| Rename, very common names | 3 | 0.08 s | 0.24 s | 0.16 s | 0.62 s |
+| Move a file | 12 | 0.54 s | 0.82 s | 1.45 s | 12.18 s |
+| New parameter | 6 | 0.04 s | 0.07 s | 0.17 s | 0.50 s |
+
+- **Writing** 7 files takes 9 ms.
+- **Slow previews of renames** come from looking the new name up in the edited code, to find names that would mean something else.
+- **Slow checks** come from files in the largest package, which the engine reads again for each plan. The changes can be written before the check is done.
+- **Memory** settles at 4.8 GB, which is above the suggested 4 GB.
+
+**Are the previews right?** 34 renames and moves of random symbols and files were written, 132 file changes in all. The whole repository was checked before and after: no new error appeared. In the first round the preview had warned of three errors that were old ones with a new name in their text. That is fixed, and the same plans now warn of nothing. Undoing left no trace.
+
 ## Engines
 
 See the comparison in [decisions.md](decisions.md).
@@ -160,6 +179,15 @@ Each was broken on purpose:
 | Every request in a test counted for every route | Two impact tests fail |
 | NestJS screen that ignores edits | Two tests fail |
 | Impact benchmark that leaves its edit behind | `check-promises.sh` fails |
+| Files that changed since the preview are overwritten | Two refactoring tests fail |
+| `Enter` that writes a preview | An interface test fails |
+| Confirmation sent again after a lost connection | An interface test fails. It was written because the first try went unnoticed |
+| Plan that can be written twice | A daemon test fails |
+| Failed write that isn't taken back | A refactoring test fails |
+| Undo that is saved too late | A refactoring test fails |
+| Barrels that keep the old name | Two refactoring tests fail |
+| Names that would mean something else ignored | A refactoring test fails |
+| `jest.mock` forgotten in a move | Three refactoring tests fail |
 | Engine that opens a network socket | `check-promises.sh` fails |
 | Engine that edits a project file | `check-promises.sh` fails |
 | Version that indexed only part of a monorepo | Fails: "had 1 usages, then 5" |
@@ -174,5 +202,6 @@ target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>
 target/release/knockon-bench impact <git root>     # only on a project without changes
 target/release/knockon-bench nest <git root>       # the same
+target/release/knockon-bench refactor <git root>   # the same
 target/release/knockon-bench problems <git root>
 ```

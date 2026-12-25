@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::answers::items;
 use super::engine::NativeEngine;
+use super::problems::is_code;
 use super::syntax::{Offsets, Tree};
 use crate::{Cancel, EngineError, Position, Version};
 
@@ -24,7 +25,14 @@ impl NativeEngine {
         let exists = |file: &&PathBuf| !version.missing.contains(file);
         let files: Vec<_> = files.iter().filter(exists).cloned().collect();
         let mut problems = Vec::new();
-        for (config, files) in self.by_config(&files) {
+        let (known, new): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| file.exists());
+        let mut projects = self.by_config(&known);
+        for file in new.into_iter().filter(|file| is_code(file)) {
+            if let Some(config) = self.config_around(&file) {
+                projects.entry(config).or_default().push(file);
+            }
+        }
+        for (config, files) in projects {
             problems.extend(self.in_version(version, &config, cancel, |project| {
                 self.diagnostics(project.names.clone(), Some(&files), cancel)
             })?);

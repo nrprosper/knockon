@@ -1,3 +1,5 @@
+mod refactor;
+
 use knockon_git::{Branch, Change};
 use knockon_protocol::{ImpactPage, NewProblem, Query};
 use ratatui::Frame;
@@ -15,6 +17,8 @@ use crate::theme::Theme;
 use crate::widgets::{Input, fill, row};
 use crate::work::Action;
 
+pub use refactor::{MoveDialog, RenameDialog};
+
 const WIDTH: u16 = 64;
 const FILES_SHOWN: usize = 12;
 const PLACES_SHOWN: usize = 3;
@@ -29,6 +33,8 @@ pub enum Dialog {
         check: Check,
     },
     NewBranch(Input),
+    Rename(RenameDialog),
+    Move(MoveDialog),
     Switch {
         branch: Branch,
         changes: Vec<Change>,
@@ -142,6 +148,8 @@ impl Dialog {
                 }
                 submit(message, key, Action::Commit)
             }
+            Self::Rename(dialog) => dialog.press(key),
+            Self::Move(dialog) => dialog.press(key),
             Self::NewBranch(name) => submit(name, key, Action::CreateBranch),
             Self::Switch { branch, .. } => match key.code {
                 KeyCode::Enter | KeyCode::Char('y') => {
@@ -154,8 +162,12 @@ impl Dialog {
     }
 
     pub fn paste(&mut self, text: &str) {
-        if let Self::Commit { message: input, .. } | Self::NewBranch(input) = self {
-            input.insert(text);
+        match self {
+            Self::Commit { message: input, .. }
+            | Self::NewBranch(input)
+            | Self::Rename(RenameDialog { input, .. })
+            | Self::Move(MoveDialog { input, .. }) => input.insert(text),
+            _ => {}
         }
     }
 
@@ -234,6 +246,16 @@ impl Dialog {
                 vec![typed(name, width)],
                 &[("enter", "create and switch"), ("esc", "cancel")],
             ),
+            Self::Rename(dialog) => (
+                dialog.title(),
+                vec![typed(&dialog.input, width)],
+                &[("enter", "preview"), ("esc", "cancel")],
+            ),
+            Self::Move(dialog) => (
+                dialog.title(),
+                vec![typed(&dialog.input, width)],
+                dialog.hints(),
+            ),
             Self::Switch { branch, changes } => (
                 format!("Switch to {}?", printable(branch.name.as_bytes())),
                 preview(changes, width, theme),
@@ -255,7 +277,11 @@ impl Dialog {
     }
 
     fn draw_cursor(&self, frame: &mut Frame, inside: Rect) {
-        let (Self::Commit { message: input, .. } | Self::NewBranch(input)) = self else {
+        let (Self::Commit { message: input, .. }
+        | Self::NewBranch(input)
+        | Self::Rename(RenameDialog { input, .. })
+        | Self::Move(MoveDialog { input, .. })) = self
+        else {
             return;
         };
         let column = Span::raw(input.before_cursor()).width();

@@ -11,6 +11,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 | `crates/git` | Reads and changes Git through the `git` program. No other crate runs it |
 | `crates/nest` | Reads modules, providers, routes and guards from the code. Uses `engine` and `git` |
 | `crates/impact` | Follows edits to usages, routes, tests and new type errors. Uses `engine`, `git` and `nest` |
+| `crates/refactor` | Plans renames, moves and new parameters, writes them and undoes them. The only crate that writes project files. Uses `engine` and `git` |
 | `crates/daemon` | Socket server, sessions, lifecycle, file watching |
 | `crates/client` | Connects to the daemon and starts it. Shared by every front end |
 | `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, `code/` for reading source, and `tests/` that drive it against real repositories |
@@ -41,6 +42,7 @@ target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>          # search, definitions, errors in one file
 target/release/knockon-bench impact <git root>        # edits files and puts them back. Refuses a project with changes
 target/release/knockon-bench nest <git root>          # edits files like impact does
+target/release/knockon-bench refactor <git root>      # writes one rename and undoes it. Refuses a project with changes
 target/release/knockon-bench problems <git root>      # checks everything, slow on a large repo
 scripts/check-promises.sh                     # no network, no changed files
 pnpm --dir tools/engine-compare fixture       # both engines against the labels
@@ -48,7 +50,7 @@ pnpm --dir tools/engine-compare fixture       # both engines against the labels
 
 ## Hard rules
 
-1. **Never change project files** without a preview and a confirmation. Refactors must be undoable.
+1. **Never change project files** without a preview and a confirmation. Refactors must be undoable. Only `crates/refactor` writes them, and only for `Query::Apply`.
 2. **No network and no telemetry.** `deny.toml` bans network crates and `scripts/check-promises.sh` traces a real run. The engine starts without a `PATH`, because it would otherwise run `npm`.
 3. **Never run a destructive Git command** without asking the user.
 4. **Never block the interface.** Socket, engine and Git work happen on other threads.

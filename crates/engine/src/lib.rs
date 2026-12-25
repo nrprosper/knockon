@@ -10,7 +10,7 @@ mod syntax;
 pub use cancel::Cancel;
 pub use engine::{
     ChangeKind, CodeEngine, Declaration, FileChange, FoundSymbols, OnProblems, OnProgress, Origin,
-    Position, Role, Version,
+    Position, Role, TextEdit, Version,
 };
 pub use error::EngineError;
 pub use skipped::is_skipped;

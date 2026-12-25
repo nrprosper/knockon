@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 
 use super::engine::{NativeEngine, count};
 use super::versions::project_of;
-use super::{answers, declarations, description, problems, symbols, uri};
+use super::{answers, declarations, description, edits, problems, symbols, uri};
 use crate::{
     Cancel, ChangeKind, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems,
-    Origin, Position, Syntax, Version,
+    Origin, Position, Syntax, TextEdit, Version,
 };
 
 impl CodeEngine for NativeEngine {
@@ -137,6 +137,37 @@ impl CodeEngine for NativeEngine {
             let found = self.api.request("getSourceFile", &params, cancel)?;
             Ok(!found.is_null())
         })
+    }
+
+    fn rename(
+        &self,
+        position: &Position,
+        name: &str,
+        cancel: &Cancel,
+    ) -> Result<Vec<TextEdit>, EngineError> {
+        let mut params = place(position)?;
+        params["newName"] = json!(name);
+        let found = self
+            .server
+            .request("textDocument/rename", &params, cancel)?;
+        Ok(edits::read(&found))
+    }
+
+    fn move_file(
+        &self,
+        from: &Path,
+        to: &Path,
+        cancel: &Cancel,
+    ) -> Result<Vec<TextEdit>, EngineError> {
+        let file = json!({ "oldUri": uri::from_path(from), "newUri": uri::from_path(to) });
+        let params = json!({ "files": [file] });
+        let found = self
+            .server
+            .request("workspace/willRenameFiles", &params, cancel)?;
+        let mut edits = edits::read(&found);
+        // The engine read another text than the one on disk, so its places don't fit.
+        edits.retain(|edit| !self.is_adjusted(&edit.start.file));
+        Ok(edits)
     }
 
     fn types_in(

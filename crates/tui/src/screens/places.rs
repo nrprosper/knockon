@@ -10,7 +10,7 @@ use super::{Focus, halves};
 use crate::code::Source;
 use crate::effect::Effect;
 use crate::questions::Topic;
-use crate::text::{count, printable, short_path};
+use crate::text::{count, follow, printable, short_path};
 use crate::theme::Theme;
 use crate::widgets::{List, ListLook, Step, Viewer, fill, note, padded, row};
 use crate::work::Look;
@@ -85,6 +85,20 @@ impl PlacesPage {
         self.list.step(step, self.rows.len());
         self.leave_heading(self.list.selected < before);
         Some(self.look())
+    }
+
+    /// Goes along with a file or folder that was moved.
+    pub fn follow(&mut self, from: &Path, to: &Path) {
+        if let Query::Usages { file, .. }
+        | Query::Definition { file, .. }
+        | Query::Implementations { file, .. } = &mut self.query
+        {
+            follow(file, from, to);
+        }
+        for place in &mut self.places {
+            follow(&mut place.file, from, to);
+        }
+        self.preview.follow(from, to);
     }
 
     pub fn restart(&mut self) {

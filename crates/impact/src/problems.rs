@@ -15,6 +15,7 @@ pub struct Checker<'a> {
     /// Set when the code to check isn't what is on disk.
     now: Option<&'a Version>,
     moves: HashMap<PathBuf, Move>,
+    pub renamed: Option<(String, String)>,
 }
 
 /// How an edited file came from its old version.
@@ -43,6 +44,7 @@ impl<'a> Checker<'a> {
             before,
             now,
             moves: moves.collect(),
+            renamed: None,
         }
     }
 
@@ -79,34 +81,39 @@ impl<'a> Checker<'a> {
                 .start
                 .file
                 .clone_from(old_paths.get(&problem.start.file)?);
+            if let Some((old, new)) = &self.renamed {
+                problem.message = with_name(&problem.message, old, new);
+            }
             Some(problem)
         });
         Ok(self.subtract(now, before.collect()))
     }
 
-    fn subtract(&self, now: Vec<Problem>, before: Vec<Problem>) -> Vec<Problem> {
-        let mut left = before;
-        let mut take = |fits: &dyn Fn(&Problem) -> bool| {
-            let found = left.iter().position(fits);
-            found.map(|index| left.swap_remove(index)).is_some()
+    // Lines that weren't edited come first, so that they can't use up the errors of the others.
+    fn subtract(&self, now: Vec<Problem>, mut before: Vec<Problem>) -> Vec<Problem> {
+        let is_same =
+            |old: &Problem, new: &Problem| old.start.file == new.start.file && old.code == new.code;
+        // The code is the same, even if its types have other names now.
+        let in_place = |old: &Problem, new: &Problem| {
+            self.forward(&old.start.file, old.start.line) == Some(new.start.line)
+                && old.start.column == new.start.column
         };
-        now.into_iter()
-            .filter(|problem| {
-                let is_same = |old: &Problem| {
-                    if old.start.file != problem.start.file || old.code != problem.code {
-                        return false;
-                    }
-                    match self.forward(&old.start.file, old.start.line) {
-                        // The code is the same, even if its types have other names now.
-                        Some(line) => {
-                            line == problem.start.line && old.start.column == problem.start.column
-                        }
-                        None => old.message == problem.message,
-                    }
-                };
-                !take(&is_same)
-            })
-            .collect()
+        let on_edited_line = |old: &Problem, new: &Problem| {
+            let line = self.forward(&old.start.file, old.start.line);
+            line.is_none() && old.message == new.message
+        };
+        let mut left = now;
+        for fits in [
+            &in_place as &dyn Fn(&Problem, &Problem) -> bool,
+            &on_edited_line,
+        ] {
+            left.retain(|new| {
+                let mut old = before.iter();
+                let found = old.position(|old| is_same(old, new) && fits(old, new));
+                found.map(|index| before.swap_remove(index)).is_none()
+            });
+        }
+        left
     }
 
     /// Follows a place of the old version, unless its line was edited.
@@ -126,4 +133,23 @@ impl<'a> Checker<'a> {
             None => Some(line),
         }
     }
+}
+
+/// Puts a new name into a text, wherever the old one stands as a whole word.
+fn with_name(text: &str, old: &str, new: &str) -> String {
+    let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_' || letter == '$';
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(is_letter) {
+        let word = &rest[start..];
+        let end = word.find(|letter| !is_letter(letter)).unwrap_or(word.len());
+        result.push_str(&rest[..start]);
+        result.push_str(if word[..end] == *old {
+            new
+        } else {
+            &word[..end]
+        });
+        rest = &word[end..];
+    }
+    result + rest
 }

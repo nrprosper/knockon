@@ -1,8 +1,10 @@
 //! Keeps one project's code engine warm and serves it over a Unix socket.
 
 mod answers;
+mod error;
 mod lifecycle;
 mod queries;
+mod refactors;
 mod server;
 mod session;
 mod state;

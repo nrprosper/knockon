@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use super::{List, ListLook, Step, note, padded};
 use crate::code::{Kind, Source};
 use crate::effect::Effect;
-use crate::text::{next_tab_stop, printable};
+use crate::text::{follow, next_tab_stop, printable};
 use crate::theme::Theme;
 use crate::work::Look;
 
@@ -67,6 +67,13 @@ impl Viewer {
     pub fn reload(&self) -> Vec<Effect> {
         let file = self.file.iter().cloned();
         file.map(|file| Effect::Look(Look::Source(file))).collect()
+    }
+
+    /// Goes along with a file or folder that was moved.
+    pub fn follow(&mut self, from: &Path, to: &Path) {
+        if let Some(file) = &mut self.file {
+            follow(file, from, to);
+        }
     }
 
     pub fn clear(&mut self) {

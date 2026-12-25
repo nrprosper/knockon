@@ -9,7 +9,9 @@ mod history;
 mod impact;
 mod nest;
 mod places;
+mod preview;
 mod problems;
+mod signature;
 
 use knockon_protocol::Location;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -27,7 +29,9 @@ pub use history::History;
 pub use impact::Impact;
 pub use nest::Nest;
 pub use places::PlacesPage;
+pub use preview::PreviewPage;
 pub use problems::Problems;
+pub use signature::SignaturePage;
 
 const NARROW: u16 = 80;
 

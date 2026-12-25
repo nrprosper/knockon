@@ -49,6 +49,11 @@ pub struct Line {
 }
 
 impl Diff {
+    /// Reads a patch that didn't come from Git itself.
+    pub fn read(text: String) -> Self {
+        Self::parse(text.into_bytes(), false)
+    }
+
     pub(crate) fn parse(text: Vec<u8>, is_cut: bool) -> Self {
         let mut parser = Parser::default();
         let mut start = 0;

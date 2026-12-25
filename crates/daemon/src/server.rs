@@ -8,6 +8,7 @@ use knockon_engine::{Cancel, CodeEngine, EngineError, OnProgress};
 use knockon_protocol::{Endpoint, IndexState};
 
 use crate::lifecycle::{Claim, is_same_user};
+use crate::refactors::Refactors;
 use crate::session;
 use crate::state::Shared;
 use crate::trust::Trust;
@@ -21,6 +22,8 @@ pub struct Options {
     pub idle_timeout: Duration,
     /// Where the user's answer about running the project's own TypeScript is kept.
     pub trust_file: PathBuf,
+    /// Where the last refactorings are kept, so that they can be undone.
+    pub history_file: PathBuf,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -42,6 +45,7 @@ where
     let shared = Arc::new(Shared::new(
         options.root.clone(),
         Trust::new(options.trust_file.clone()),
+        Refactors::new(options.history_file.clone()),
     ));
     start_indexing(&shared, options.root.clone(), start_engine);
 
@@ -56,6 +60,7 @@ where
             Err(error) => return Err(error),
         }
         if shared.is_stopping() {
+            shared.refactors.finish();
             shared.disconnect_all();
             return Ok(Exit::Requested);
         }

@@ -30,6 +30,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
         (Some(Page::Blame(page)), _) => page.draw(frame, body, app.now, theme),
         (Some(Page::Code(page)), _) => page.draw(frame, body, &app.root, theme),
         (Some(Page::Places(page)), _) => page.draw(frame, body, &app.root, theme),
+        (Some(Page::Preview(page)), _) => page.draw(frame, body, &app.root, theme),
+        (Some(Page::Signature(page)), _) => page.draw(frame, body, theme),
         (_, Tab::Changes) => app.changes.draw(frame, body, theme),
         (_, Tab::History) => app.history.draw(frame, body, app.now, theme),
         (_, Tab::Branches) => app.branches.draw(frame, body, app.now, theme),
@@ -147,7 +149,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             hints(&keys, theme).spans
         }
     };
-    let right = if app.finder.is_some() {
+    let right = if app.finder.is_some() || app.is_typing() {
         Vec::new()
     } else {
         hints(&[("f", "find"), ("?", "keys"), ("q", "quit")], theme).spans
@@ -174,12 +176,17 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
                 ("i", "implementations"),
                 ("e", "edit"),
                 ("esc", "back"),
+                ("R", "rename"),
+                ("M", "move"),
+                ("P", "parameters"),
                 ("o", "outline"),
             ];
         }
         Some(Page::Places(_)) => {
             return vec![("enter", "open code"), ("e", "edit"), ("esc", "back")];
         }
+        Some(Page::Preview(page)) => return page.hints(),
+        Some(Page::Signature(page)) => return page.hints(),
         None => {}
     }
     let space = app.changes.space_action().map(|action| ("space", action));

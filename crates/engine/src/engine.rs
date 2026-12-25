@@ -60,6 +60,15 @@ pub enum Role {
     Callback,
 }
 
+/// Text that takes the place of some other in a file.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TextEdit {
+    pub start: Location,
+    pub end_line: u32,
+    pub end_column: u32,
+    pub text: String,
+}
+
 /// Another version of the code, told by how it differs from the files on disk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Version {
@@ -165,6 +174,23 @@ pub trait CodeEngine: Send + Sync {
 
     /// Whether the project of one file reads another file itself, and not what was built from it.
     fn sees(&self, from: &Path, file: &Path, cancel: &Cancel) -> Result<bool, EngineError>;
+
+    /// Tells what giving a symbol another name would change. Nothing is written, and the
+    /// new name isn't checked. A symbol that can't get another name gives nothing.
+    fn rename(
+        &self,
+        position: &Position,
+        name: &str,
+        cancel: &Cancel,
+    ) -> Result<Vec<TextEdit>, EngineError>;
+
+    /// Tells which imports would change with the place of a file or folder.
+    fn move_file(
+        &self,
+        from: &Path,
+        to: &Path,
+        cancel: &Cancel,
+    ) -> Result<Vec<TextEdit>, EngineError>;
 
     /// Checks every project. This can take a while and a lot of memory.
     fn all_problems(

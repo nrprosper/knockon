@@ -9,6 +9,7 @@ pub const EVERYWHERE: Keys = &[
     ("1-6", "changes, history, branches, problems, impact, nest"),
     ("j k", "move, also with the arrow keys"),
     ("g G", "first and last, ctrl+d and ctrl+u by half a page"),
+    ("U", "undo the last refactoring, after a preview"),
     ("r q", "refresh, quit"),
 ];
 
@@ -70,6 +71,8 @@ const CODE: Keys = &[
     ("u", "everything that uses the name"),
     ("i", "what implements it"),
     ("o", "everything in this file"),
+    ("R P", "rename it, change its parameters"),
+    ("M", "move this file or its folder"),
     ("H L", "scroll sideways"),
     ("e b", "open in your editor, who changed each line"),
     ("esc", "back"),
@@ -81,11 +84,31 @@ const PLACES: Keys = &[
     ("esc", "back"),
 ];
 
+const PREVIEW: Keys = &[
+    ("y", "write these changes"),
+    ("n p", "next and previous change"),
+    ("H L", "scroll sideways"),
+    ("tab", "between the changes and what needs a look"),
+    ("e", "open such a place in your editor"),
+    ("esc", "back, nothing is written"),
+];
+
+const SIGNATURE: Keys = &[
+    ("p", "preview the change"),
+    ("enter", "edit a parameter"),
+    ("a", "add one below"),
+    ("d", "remove it, or bring it back"),
+    ("J K", "move it down or up"),
+    ("esc", "back, nothing is written"),
+];
+
 pub fn keys_of(app: &App) -> Keys {
     match (app.pages.last(), app.tab) {
         (Some(Page::Blame(_)), _) => BLAME,
         (Some(Page::Code(_)), _) => CODE,
         (Some(Page::Places(_)), _) => PLACES,
+        (Some(Page::Preview(_)), _) => PREVIEW,
+        (Some(Page::Signature(_)), _) => SIGNATURE,
         (None, Tab::Changes) => CHANGES,
         (None, Tab::History) => HISTORY,
         (None, Tab::Branches) => BRANCHES,

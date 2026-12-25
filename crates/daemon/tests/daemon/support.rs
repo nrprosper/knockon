@@ -9,7 +9,7 @@ use knockon_client::{Client, ClientEvent, LaunchDaemon};
 use knockon_daemon::{Exit, Options, serve};
 use knockon_engine::{
     Cancel, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems, Origin,
-    Position, Syntax, Version,
+    Position, Syntax, TextEdit, Version,
 };
 use knockon_protocol::{
     Confirmation, Endpoint, IndexState, Location, Problem, Response, ServerMessage, Symbol,
@@ -122,6 +122,29 @@ impl CodeEngine for FakeEngine {
             .collect())
     }
 
+    fn rename(
+        &self,
+        position: &Position,
+        name: &str,
+        _: &Cancel,
+    ) -> Result<Vec<TextEdit>, EngineError> {
+        // The tests only rename a name of one letter.
+        Ok(vec![TextEdit {
+            start: Location {
+                file: position.file.clone(),
+                line: position.line,
+                column: position.column,
+            },
+            end_line: position.line,
+            end_column: position.column + 1,
+            text: name.to_owned(),
+        }])
+    }
+
+    fn move_file(&self, _: &Path, _: &Path, _: &Cancel) -> Result<Vec<TextEdit>, EngineError> {
+        Ok(Vec::new())
+    }
+
     fn sees(&self, _: &Path, _: &Path, _: &Cancel) -> Result<bool, EngineError> {
         Ok(true)
     }
@@ -212,8 +235,13 @@ impl Project {
             endpoint: self.endpoint.clone(),
             idle_timeout,
             trust_file: self.trust_file(),
+            history_file: self.history_file(),
         };
         thread::spawn(move || serve(options, move |_| Ok(Arc::new(engine) as _)).unwrap())
+    }
+
+    pub fn history_file(&self) -> PathBuf {
+        self.root.with_file_name("refactors").join("project")
     }
 
     pub fn trust_file(&self) -> PathBuf {

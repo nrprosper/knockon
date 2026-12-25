@@ -276,5 +276,89 @@
       "with": "",
       "missing": ["src/modules/orders/services/orders.ts:12 OrdersService needs UsersService in OrdersModule"]
     }
+  ],
+  "renames": [
+    {
+      "symbol": "findOne",
+      "declaration": "src/modules/users/services/users.ts:15",
+      "to": "getOne",
+      "lines": {
+        "src/modules/orders/services/orders.ts:19": "const receipt = this.gateway.charge(this.users.getOne(userId).email, amount);",
+        "src/modules/users/controllers/users.ts:15": "return this.users.getOne(id);",
+        "src/modules/users/services/users.ts:15": "getOne(id: number): User {",
+        "src/modules/users/services/users.ts:22": "return this.getOne(id).email;",
+        "test/users.spec.ts:8": "expect(users.getOne(id).email).toBe('b@example.com');",
+        "test/users.spec.ts:9": "expect(users['getOne'](id).role).toBe('admin');"
+      }
+    },
+    {
+      "symbol": "charge",
+      "declaration": "src/modules/orders/interfaces/paymentGateway.ts:7",
+      "to": "pay",
+      "lines": {
+        "src/modules/orders/interfaces/paymentGateway.ts:7": "pay(email: string, amount: number): Receipt;",
+        "src/modules/orders/services/cardGateway.ts:7": "pay(email: string, amount: number): Receipt {",
+        "src/modules/orders/services/orders.ts:19": "const receipt = this.gateway.pay(this.users.findOne(userId).email, amount);",
+        "test/orders.spec.ts:6": "pay(email: string, amount: number) {"
+      }
+    },
+    {
+      "symbol": "formatMoney",
+      "declaration": "src/common/money.ts:1",
+      "to": "showMoney",
+      "lines": {
+        "src/common/index.ts:1": "export { showMoney } from './money';",
+        "src/common/money.ts:1": "export function showMoney(amount: number, currency = 'RWF'): string {",
+        "src/modules/orders/services/cardGateway.ts:2": "import { showMoney } from '@common/money';",
+        "src/modules/orders/services/cardGateway.ts:8": "return { reference: `card:${email}:${showMoney(amount)}`, amount };",
+        "src/modules/orders/services/orders.ts:2": "import { showMoney } from 'src/common';",
+        "src/modules/orders/services/orders.ts:18": "if (amount > this.limit) throw new Error(`Over the limit of ${showMoney(this.limit)}`);",
+        "test/money.spec.ts:5": "expect(common.showMoney(12000)).toBe('RWF 12,000');"
+      }
+    }
+  ],
+  "moves": [
+    {
+      "from": "src/common/money.ts",
+      "to": "src/common/format/currency.ts",
+      "lines": {
+        "src/common/index.ts:1": "export { formatMoney } from './format/currency';",
+        "src/modules/orders/services/cardGateway.ts:2": "import { formatMoney } from '@common/format/currency';"
+      }
+    },
+    {
+      "from": "src/modules/users",
+      "to": "src/modules/people",
+      "lines": {
+        "src/appModule.ts:3": "import { UsersModule } from './modules/people';",
+        "src/modules/orders/ordersModule.ts:2": "import { UsersModule } from '../people';",
+        "src/modules/orders/services/orders.ts:3": "import { UsersService } from 'src/modules/people';",
+        "test/orders.spec.ts:3": "import { UsersService } from 'src/modules/people';",
+        "test/users.spec.ts:1": "import { UsersService } from '../src/modules/people/services/users';"
+      }
+    }
+  ],
+  "signatures": [
+    {
+      "symbol": "place",
+      "declaration": "src/modules/orders/services/orders.ts:17",
+      "parameters": [[1, "amount: number"], [0, "userId: number"]],
+      "lines": {
+        "src/modules/orders/controllers/orders.ts:20": "return this.orders.place(body.amount, body.userId);",
+        "src/modules/orders/services/orders.ts:17": "place(amount: number, userId: number): Receipt {",
+        "test/orders.spec.ts:17": "expect(orders.place(500, user.id).reference).toBe('fake:a@example.com');"
+      }
+    },
+    {
+      "symbol": "charge",
+      "declaration": "src/modules/orders/interfaces/paymentGateway.ts:7",
+      "parameters": [[0, "email: string"], [null, "currency: string", "'RWF'"], [1, "amount: number"]],
+      "lines": {
+        "src/modules/orders/interfaces/paymentGateway.ts:7": "charge(email: string, currency: string, amount: number): Receipt;",
+        "src/modules/orders/services/cardGateway.ts:7": "charge(email: string, currency: string, amount: number): Receipt {",
+        "src/modules/orders/services/orders.ts:19": "const receipt = this.gateway.charge(this.users.findOne(userId).email, 'RWF', amount);",
+        "test/orders.spec.ts:6": "charge(email: string, currency: string, amount: number) {"
+      }
+    }
   ]
 }
