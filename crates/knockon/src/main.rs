@@ -8,21 +8,34 @@ mod arguments;
 mod daemon;
 mod engine;
 mod interface;
+mod launch;
 mod project;
+mod questions;
 
 const HELP: &str = "\
 knockon shows what a change breaks before you commit it.
 
 Usage:
   knockon [FOLDER]          open the project that contains FOLDER
+  knockon mcp [FOLDER]      answer a coding agent, which starts this by itself
   knockon daemon [FOLDER]   run the project's engine in this terminal
   knockon --help            show this help
   knockon --version         show the version";
+
+/// The shell can tell a missing answer from bad news.
+const NO_ANSWER: u8 = 2;
 
 fn main() -> ExitCode {
     let result = match arguments::parse(env::args_os().skip(1)) {
         Ok(Command::Open(folder)) => open(folder).and_then(|root| interface::run(&root)),
         Ok(Command::Daemon(folder)) => open(folder).and_then(daemon::run),
+        Ok(Command::Mcp(folder)) => open(folder).and_then(questions::serve_agent),
+        Ok(Command::Ask(request)) => {
+            let answered = open(request.project.clone())
+                .and_then(|root| questions::answer(request, root))
+                .map_err(|error| eprintln!("knockon: {error}"));
+            return answered.unwrap_or(ExitCode::from(NO_ANSWER));
+        }
         Ok(Command::Lead(words)) => {
             let error = knockon_run::become_leader(&words);
             let program = words
@@ -32,7 +45,7 @@ fn main() -> ExitCode {
             return ExitCode::from(127);
         }
         Ok(Command::Help) => {
-            println!("{HELP}");
+            println!("{HELP}\n\n{}", knockon_cli::HELP);
             Ok(())
         }
         Ok(Command::Version) => {
@@ -40,8 +53,8 @@ fn main() -> ExitCode {
             Ok(())
         }
         Err(message) => {
-            eprintln!("knockon: {message}\n\n{HELP}");
-            return ExitCode::from(2);
+            eprintln!("knockon: {message}\nknockon --help lists what there is");
+            return ExitCode::from(NO_ANSWER);
         }
     };
     match result {

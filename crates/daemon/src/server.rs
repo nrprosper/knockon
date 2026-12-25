@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use knockon_engine::{Cancel, CodeEngine, EngineError, OnProgress};
 use knockon_protocol::{Endpoint, IndexState};
 
+use crate::edits::Edits;
 use crate::lifecycle::{Claim, is_same_user};
 use crate::refactors::Refactors;
 use crate::session;
@@ -46,6 +47,7 @@ where
         options.root.clone(),
         Trust::new(options.trust_file.clone()),
         Refactors::new(options.history_file.clone()),
+        Edits::new(edits_folder(&options.endpoint)),
     ));
     start_indexing(&shared, options.root.clone(), start_engine);
 
@@ -61,6 +63,7 @@ where
         }
         if shared.is_stopping() {
             shared.refactors.finish();
+            shared.edits.clear();
             shared.disconnect_all();
             return Ok(Exit::Requested);
         }
@@ -68,9 +71,14 @@ where
             .idle_since()
             .is_some_and(|since| idle_for(since) >= options.idle_timeout)
         {
+            shared.edits.clear();
             return Ok(Exit::Idle);
         }
     }
+}
+
+fn edits_folder(endpoint: &Endpoint) -> PathBuf {
+    endpoint.directory.join(format!("{}.edits", endpoint.name))
 }
 
 fn idle_for(since: Instant) -> Duration {
@@ -88,7 +96,7 @@ where
         let on_progress: OnProgress =
             Box::new(move |done, total| progress.set_index(IndexState::Indexing { done, total }));
         // Watching starts first, so an edit made during indexing isn't missed.
-        match ProjectWatcher::start(&root) {
+        match ProjectWatcher::start(&root, &shared.edits) {
             Ok(watcher) => watcher.run_in_background(&shared),
             Err(error) => eprintln!("changes won't be noticed: {error}"),
         }

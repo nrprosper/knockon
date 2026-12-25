@@ -3,10 +3,22 @@ use std::process::Command;
 
 use serde_json::Value;
 
-const ALLOWED: [(&str, &[&str]); 12] = [
+const ALLOWED: [(&str, &[&str]); 15] = [
     ("knockon-protocol", &[]),
     ("knockon-engine", &["knockon-protocol"]),
     ("knockon-client", &["knockon-protocol"]),
+    (
+        "knockon-ask",
+        &["knockon-client", "knockon-git", "knockon-protocol"],
+    ),
+    (
+        "knockon-cli",
+        &["knockon-ask", "knockon-client", "knockon-protocol"],
+    ),
+    (
+        "knockon-mcp",
+        &["knockon-ask", "knockon-client", "knockon-protocol"],
+    ),
     ("knockon-git", &[]),
     ("knockon-run", &[]),
     (
@@ -49,10 +61,13 @@ const ALLOWED: [(&str, &[&str]); 12] = [
     (
         "knockon",
         &[
+            "knockon-ask",
+            "knockon-cli",
             "knockon-client",
             "knockon-daemon",
             "knockon-engine",
             "knockon-git",
+            "knockon-mcp",
             "knockon-protocol",
             "knockon-run",
             "knockon-tui",

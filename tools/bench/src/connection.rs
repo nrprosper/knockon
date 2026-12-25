@@ -20,7 +20,7 @@ const TIMEOUT: Duration = Duration::from_secs(300);
 pub struct RunningDaemon {
     pub connection: Connection,
     process: Child,
-    _runtime: Runtime,
+    runtime: Runtime,
 }
 
 impl RunningDaemon {
@@ -41,8 +41,17 @@ impl RunningDaemon {
         Ok(Self {
             connection,
             process,
-            _runtime: runtime,
+            runtime,
         })
+    }
+
+    /// A `knockon` that finds this daemon.
+    pub fn command(&self) -> io::Result<Command> {
+        let mut command = Command::new(binary()?);
+        command
+            .env("XDG_RUNTIME_DIR", &self.runtime.0)
+            .env("XDG_STATE_HOME", self.runtime.0.join("state"));
+        Ok(command)
     }
 
     pub fn stop(mut self, report: &mut Report) -> io::Result<()> {

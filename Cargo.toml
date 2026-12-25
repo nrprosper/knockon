@@ -11,12 +11,15 @@ repository = "https://github.com/nrprosper/knockon"
 publish = false
 
 [workspace.dependencies]
+knockon-ask = { path = "crates/ask" }
+knockon-cli = { path = "crates/cli" }
 knockon-client = { path = "crates/client" }
 knockon-daemon = { path = "crates/daemon" }
 knockon-engine = { path = "crates/engine" }
 knockon-git = { path = "crates/git" }
 knockon-impact = { path = "crates/impact" }
 knockon-nest = { path = "crates/nest" }
+knockon-mcp = { path = "crates/mcp" }
 knockon-protocol = { path = "crates/protocol" }
 knockon-refactor = { path = "crates/refactor" }
 knockon-run = { path = "crates/run" }

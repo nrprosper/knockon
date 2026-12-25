@@ -597,13 +597,27 @@ dependencies = [
 name = "knockon"
 version = "0.1.0"
 dependencies = [
+ "knockon-ask",
+ "knockon-cli",
  "knockon-client",
  "knockon-daemon",
  "knockon-engine",
+ "knockon-mcp",
  "knockon-protocol",
  "knockon-run",
  "knockon-tui",
  "rustix",
+ "serde_json",
+]
+
+[[package]]
+name = "knockon-ask"
+version = "0.1.0"
+dependencies = [
+ "knockon-client",
+ "knockon-git",
+ "knockon-protocol",
+ "serde",
  "serde_json",
 ]
 
@@ -614,6 +628,15 @@ dependencies = [
  "knockon-client",
  "knockon-protocol",
  "rustix",
+ "serde_json",
+]
+
+[[package]]
+name = "knockon-cli"
+version = "0.1.0"
+dependencies = [
+ "knockon-ask",
+ "knockon-protocol",
  "serde_json",
 ]
 
@@ -659,6 +682,16 @@ dependencies = [
  "knockon-git",
  "knockon-nest",
  "knockon-protocol",
+ "serde_json",
+]
+
+[[package]]
+name = "knockon-mcp"
+version = "0.1.0"
+dependencies = [
+ "knockon-ask",
+ "knockon-protocol",
+ "serde",
  "serde_json",
 ]
 

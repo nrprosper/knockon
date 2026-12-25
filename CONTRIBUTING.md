@@ -10,7 +10,7 @@ The commands are listed in [CLAUDE.md](CLAUDE.md).
 
 - Keep each one small, with one concern.
 - Use [Conventional Commits](https://www.conventionalcommits.org): `feat(tui): show indexing progress`.
-- Scopes: `protocol`, `engine`, `daemon`, `client`, `tui`, `cli`, `bench`, `fixtures`, `repo`, `deps`, `ci`.
+- Scopes: `protocol`, `engine`, `daemon`, `client`, `tui`, `ask`, `cli`, `mcp`, `bench`, `fixtures`, `repo`, `deps`, `ci`.
 - Add tests for logic, and confirm a new check can fail.
 - Explain any new dependency and pin its exact version.
 - If a benchmark gets slower, say so in the description.

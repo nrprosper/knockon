@@ -4,11 +4,13 @@ mod refactors;
 mod replace;
 mod support;
 
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use knockon_client::ClientEvent;
@@ -136,6 +138,21 @@ fn only_one_daemon_serves_a_project() {
         Exit::AlreadyRunning
     );
     assert!(started.elapsed() < WAIT);
+    project.connect().wait_until_ready();
+}
+
+#[test]
+fn waits_for_a_daemon_that_is_just_stopping() {
+    let project = Project::new();
+    fs::create_dir_all(&project.endpoint.directory).unwrap();
+    let private = fs::Permissions::from_mode(0o700);
+    fs::set_permissions(&project.endpoint.directory, private).unwrap();
+    // Its socket is gone already, but its lock isn't.
+    let lock = File::create(&project.endpoint.lock).unwrap();
+    lock.lock().unwrap();
+    project.serve(FakeEngine::default(), LONG);
+    thread::sleep(Duration::from_millis(100));
+    drop(lock);
     project.connect().wait_until_ready();
 }
 
@@ -333,6 +350,32 @@ fn an_edit_made_while_indexing_reaches_the_engine() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(changes.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn an_answer_can_wait_for_the_latest_edit() {
+    let project = Project::new();
+    let engine = FakeEngine::default();
+    let changes = engine.changes.clone();
+    let server = project.serve(engine, LONG);
+    let connection = project.connect();
+    connection.wait_until_ready();
+    for id in 0..40 {
+        let file = project.root.join(format!("{id}.ts"));
+        std::fs::write(&file, "1").unwrap();
+        connection.client.send(ask(id, Query::Sync));
+        assert_eq!(connection.response(), (id, Response::Synced));
+        let changes = changes.lock().unwrap();
+        assert!(changes.iter().any(|change| change.file == file), "{id}");
+    }
+    connection.client.send(ClientMessage::Shutdown);
+    server.join().unwrap();
+    let left = std::fs::read_dir(&project.endpoint.directory).unwrap();
+    let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    assert!(
+        left.iter()
+            .all(|name| !name.to_string_lossy().contains("edits"))
+    );
 }
 
 #[test]

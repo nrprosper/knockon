@@ -3,21 +3,17 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use knockon_client::Client;
-use knockon_protocol::{ClientMessage, Endpoint};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::fs::{Mode, OFlags, open};
-use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-use rustix::termios::{Winsize, tcsetwinsize};
 
-const WAIT: Duration = Duration::from_secs(10);
+mod shared;
+
+use shared::WAIT;
 
 struct Session {
     child: Child,
@@ -46,10 +42,8 @@ impl Session {
     }
 
     fn open(name: &str, editor: &str, files: &[(&str, &str)], has_daemon: bool) -> Self {
-        // Sockets only work in folders with a short name.
-        let folder = std::env::temp_dir().join(format!("knockon-{name}-{}", std::process::id()));
-        fs::create_dir_all(folder.join("project")).unwrap();
-        let project = folder.join("project").canonicalize().unwrap();
+        let folder = shared::new_folder(name);
+        let project = folder.join("project");
         let git = Command::new("git")
             .arg("-C")
             .arg(&project)
@@ -68,27 +62,9 @@ impl Session {
             fs::write(&runtime, "").unwrap();
         }
 
-        let controller =
-            openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
-        grantpt(&controller).unwrap();
-        unlockpt(&controller).unwrap();
-        let size = Winsize {
-            ws_row: 24,
-            ws_col: 100,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        };
-        tcsetwinsize(&controller, size).unwrap();
-        let path = ptsname(&controller, Vec::new()).unwrap();
-        let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
-        let terminal: OwnedFd = open(path.as_c_str(), flags, Mode::empty()).unwrap();
-        let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/engine/tsc");
-        let child = Command::new(env!("CARGO_BIN_EXE_knockon"))
+        let (controller, terminal) = shared::open_terminal();
+        let child = shared::knockon(&folder)
             .arg(&project)
-            .env("TERM", "xterm-256color")
-            .env("XDG_RUNTIME_DIR", runtime)
-            .env("XDG_STATE_HOME", folder.join("state"))
-            .env("KNOCKON_ENGINE", engine)
             .env("SHELL", "/bin/sh")
             .env("EDITOR", folder.join(editor))
             .env_remove("VISUAL")
@@ -99,7 +75,7 @@ impl Session {
             .unwrap();
         Self {
             child,
-            controller: File::from(controller),
+            controller,
             shown: String::new(),
             folder,
         }
@@ -341,18 +317,7 @@ impl Session {
     }
 
     fn stop_daemon(&self) {
-        let project = self.folder.join("project").canonicalize().unwrap();
-        let endpoint = Endpoint::new(&self.folder.join("runtime"), &project);
-        if !endpoint.socket.exists() {
-            return;
-        }
-        let client = Client::start(endpoint.clone(), "test", Box::new(|| Ok(())), |_| {});
-        client.send(ClientMessage::Shutdown);
-        let deadline = Instant::now() + WAIT;
-        while endpoint.socket.exists() {
-            assert!(Instant::now() < deadline, "the daemon is still running");
-            thread::sleep(Duration::from_millis(5));
-        }
+        shared::stop_daemon(&self.folder);
     }
 }
 

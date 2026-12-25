@@ -6,7 +6,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 
 ![Two edits, the ten errors they cause, and the routes and tests that run them](docs/images/impact.png)
 
-> **Status: early development.** Today it shows what your edits break, NestJS apps included, and renames, moves and changes parameters after a preview. Next comes running scripts and tests.
+> **Status: early development.** Every phase below is written. The last ones are being reviewed, and there is no ready-made program to download yet.
 
 ## Roadmap
 
@@ -19,7 +19,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 | 4. NestJS | Module graph, DI providers, routes, guards | In review |
 | 5. Refactoring | Rename, move, change signature | In review |
 | 6. Run | Scripts, tests, terminal panes | In review |
-| 7. Agents | CLI and MCP server for coding agents | Planned |
+| 7. Agents | CLI and MCP server for coding agents | In review |
 
 ## Promises
 
@@ -117,6 +117,55 @@ Press `7`. The scripts of every `package.json` are on the left, and what runs is
 knockon runs tests with your own `test` script, and only adds which files to run. It knows Jest, Vitest, Mocha and `node --test`.
 
 Before the first script or test of a project, knockon asks whether its code may run. When you quit, everything you started is stopped.
+
+### For coding agents
+
+An agent that searches text finds too much and misses aliases. knockon gives it what the compiler knows. In your project's folder, for Claude Code:
+
+```sh
+claude mcp add knockon -- ~/code/knockon/target/release/knockon mcp
+```
+
+Other agents take the same command in their own settings:
+
+```json
+{ "mcpServers": { "knockon": { "command": "/path/to/knockon", "args": ["mcp"] } } }
+```
+
+| Tool | What the agent gets |
+|---|---|
+| `check_impact` | What its edits break, and the routes and tests they reach |
+| `check_files` | Type errors in the files it edited |
+| `find_symbol` `find_usages` `describe_symbol` `outline_file` | Where things are, who uses them, and their types |
+| `read_nest_app` | Routes with guards, modules, providers |
+| `preview_rename` `preview_move` `preview_parameters` | Every edit that is needed, and what it would break |
+
+Answers include edits made a moment ago. **No tool writes a file.** After a preview, the agent can tell you the command that does.
+
+### For scripts and hooks
+
+The same answers work in a shell. This edit lets `findOne` return `undefined`:
+
+```console
+$ knockon impact
+Edits that aren't committed break 5 things, compared with the last commit
+
+Changed
+  changed method UsersService.findOne  src/modules/users/services/users.ts:15  5 usages
+
+New errors
+  src/modules/orders/services/orders.ts:19  TS2532: Object is possibly 'undefined'.  (because of UsersService.findOne)
+  …
+```
+
+The exit code is 1 when something breaks, so this pre-commit hook stops a broken commit:
+
+```sh
+#!/bin/sh
+exec knockon impact --staged
+```
+
+`knockon usages UsersService.findOne`, `knockon routes`, `knockon problems` and others are listed by `knockon --help`. Add `--json` for scripts. `knockon rename`, `move` and `undo` show a preview and write only after you type `y`.
 
 ### Reading code
 

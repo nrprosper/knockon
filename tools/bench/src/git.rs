@@ -108,6 +108,8 @@ impl LargeProject {
     fn git(&self, arguments: &[&str], input: Stdio) -> io::Result<()> {
         let mut command = Command::new("git");
         command.arg("-C").arg(&self.0).args(arguments).stdin(input);
+        // Without an address, Git looks for one in the network.
+        command.env("EMAIL", "ada@example.com");
         if command.status()?.success() {
             Ok(())
         } else {

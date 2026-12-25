@@ -15,6 +15,9 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 | `crates/run` | Finds scripts and tests, and runs programs in terminals of their own. Depends on no other crate |
 | `crates/daemon` | Socket server, sessions, lifecycle, file watching |
 | `crates/client` | Connects to the daemon and starts it. Shared by every front end |
+| `crates/ask` | Asks the daemon a whole question and gives the answer as text or JSON. Shared by `cli` and `mcp` |
+| `crates/cli` | Commands such as `knockon usages`. Writes a plan only after a typed yes |
+| `crates/mcp` | The server for coding agents, `knockon mcp`. Never writes, and never sends `Query::Apply` or `Query::SetTrust` |
 | `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, `code/` for reading source, and `tests/` that drive it against real repositories |
 | `crates/knockon` | The binary, and the only place that wires crates together |
 | `tools/bench` | Measures the targets against the real binary |
@@ -37,11 +40,13 @@ cargo deny check
 cargo build --workspace --release
 scripts/prepare-fixture.sh                    # the sample app as its own Git project
 target/release/knockon target/nest-sample     # try it
+target/release/knockon impact --project target/nest-sample   # the same from a shell, see --help
 target/release/knockon-bench ui target/nest-sample
 target/release/knockon-bench git target/nest-sample   # large diff, long history
 target/release/knockon-bench run target/nest-sample   # typing in a terminal, a flood of output
 target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>          # search, definitions, errors in one file
+target/release/knockon-bench agents <git root>        # commands and the MCP server
 target/release/knockon-bench impact <git root>        # edits files and puts them back. Refuses a project with changes
 target/release/knockon-bench nest <git root>          # edits files like impact does
 target/release/knockon-bench refactor <git root>      # writes one rename and undoes it. Refuses a project with changes

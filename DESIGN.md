@@ -29,6 +29,7 @@ A target is met when its 95th percentile is under the limit. Results: [docs/benc
 - **NestJS.** The app is read from its code. What only a running app knows is marked, never guessed, so knockon stays silent rather than report a provider as missing when it may exist.
 - **Refactoring.** Every edit is shown as a diff, with what it would break, before anything is written. The last ten can be undone, also after a restart. An undo never throws away later edits.
 - **Running.** Scripts, tests and shells run in terminals inside knockon. Code of a project runs only after a yes for that project, and stops when knockon quits.
+- **Agents.** They get answers and previews, and never write. Only a person at a terminal can confirm.
 - **Type errors.** The main engine answers first. The project's own TypeScript then confirms in the background, and differences are marked.
 - **Editor.** `$VISUAL`, then `$EDITOR`, then a config setting. Terminal editors take over the screen, GUI editors open alongside, and both open at the exact line.
 - **Project.** A project is a Git worktree root. Packages in a monorepo share one daemon.

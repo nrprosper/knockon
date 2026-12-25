@@ -11,6 +11,7 @@ use knockon_git::Repository;
 use notify::event::{EventKind, ModifyKind, RenameMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
+use crate::edits::Edits;
 use crate::state::Shared;
 
 const QUIET_FOR: Duration = Duration::from_millis(30);
@@ -30,16 +31,19 @@ pub struct ProjectWatcher {
 #[derive(Default)]
 struct Batch {
     changes_workspace: bool,
+    /// Someone waits until everything before this has been passed on.
+    mark: Option<u64>,
     code: HashMap<PathBuf, ChangeKind>,
 }
 
 impl ProjectWatcher {
-    pub fn start(root: &Path) -> notify::Result<Self> {
+    pub fn start(root: &Path, edits: &Edits) -> notify::Result<Self> {
         let (sender, events) = mpsc::channel();
         let mut watcher = notify::recommended_watcher(sender)?;
         for directory in directories(root) {
             watcher.watch(&directory, RecursiveMode::NonRecursive)?;
         }
+        watcher.watch(edits.prepare()?, RecursiveMode::NonRecursive)?;
         // Outside Git there is simply nothing more to watch.
         let git = Repository::new(root.to_owned())
             .git_directories()
@@ -59,6 +63,7 @@ impl ProjectWatcher {
     }
 
     pub fn run_in_background(self, shared: &Arc<Shared>) {
+        shared.edits.start();
         let shared = Arc::downgrade(shared);
         thread::spawn(move || self.run(&shared));
     }
@@ -66,13 +71,17 @@ impl ProjectWatcher {
     /// Passes changes on until the daemon stops.
     fn run(mut self, shared: &Weak<Shared>) {
         let mut waiting = HashMap::new();
+        let mut mark = None;
         loop {
-            let Some(batch) = self.next_batch(!waiting.is_empty()) else {
+            let is_waiting = !waiting.is_empty() || mark.is_some();
+            let is_mark = |path: &Path| shared.upgrade()?.edits.mark(path);
+            let Some(batch) = self.next_batch(is_waiting, &is_mark) else {
                 return;
             };
             let Some(shared) = Weak::upgrade(shared) else {
                 return;
             };
+            mark = batch.mark.max(mark);
             if batch.changes_workspace {
                 shared.announce_change();
             }
@@ -80,7 +89,10 @@ impl ProjectWatcher {
                 record(&mut waiting, file, kind);
             }
             // Edits made while indexing wait here until the engine can take them.
-            if let Some(engine) = shared.engine().filter(|_| !waiting.is_empty()) {
+            let Some(engine) = shared.engine() else {
+                continue;
+            };
+            if !waiting.is_empty() {
                 let changes: Vec<_> = waiting
                     .drain()
                     .map(|(file, kind)| FileChange { file, kind })
@@ -89,16 +101,29 @@ impl ProjectWatcher {
                     eprintln!("the engine missed a change: {error}");
                 }
             }
+            if let Some(mark) = mark.take() {
+                shared.edits.saw(mark);
+            }
         }
     }
 
-    fn next_batch(&mut self, is_waiting: bool) -> Option<Batch> {
+    fn next_batch(
+        &mut self,
+        is_waiting: bool,
+        is_mark: &dyn Fn(&Path) -> Option<u64>,
+    ) -> Option<Batch> {
         let mut batch = Batch::default();
         let mut wait = if is_waiting { QUIET_FOR } else { IDLE_CHECK };
         let mut deadline = None;
         loop {
             match self.events.recv_timeout(wait) {
-                Ok(Ok(event)) => self.collect(&event, &mut batch),
+                Ok(Ok(event)) => {
+                    batch.mark = event.paths.first().and_then(|path| is_mark(path));
+                    if batch.mark.is_some() {
+                        return Some(batch);
+                    }
+                    self.collect(&event, &mut batch);
+                }
                 Ok(Err(error)) => eprintln!("file watching: {error}"),
                 Err(RecvTimeoutError::Timeout) => return Some(batch),
                 Err(RecvTimeoutError::Disconnected) => return None,

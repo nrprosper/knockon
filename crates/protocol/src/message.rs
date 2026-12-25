@@ -121,6 +121,8 @@ pub enum Query {
     Apply {
         plan: u64,
     },
+    /// Answers once every edit made before it is known. Since version 1.6.
+    Sync,
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -207,6 +209,7 @@ pub enum Response {
     Plan(Plan),
     Signature(Signature),
     Applied(Applied),
+    Synced,
     Failed(Failure),
 }
 
