@@ -5,6 +5,7 @@ mod frame;
 mod impact;
 mod message;
 mod nest;
+mod refactor;
 mod version;
 
 pub use endpoint::Endpoint;
@@ -20,4 +21,5 @@ pub use message::{
 pub use nest::{
     GuardLevel, MissingProvider, NestGuard, NestModule, NestName, NestPage, NestProvider, NestRoute,
 };
+pub use refactor::{Applied, NewParameter, Plan, PlanNote, Signature};
 pub use version::{PROTOCOL_VERSION, ProtocolVersion};

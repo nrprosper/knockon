@@ -8,6 +8,7 @@ mod imports;
 mod lines;
 mod nest;
 mod packages;
+mod plan;
 mod problems;
 mod reach;
 mod read;
@@ -17,3 +18,4 @@ mod versions;
 
 pub use analysis::analyse;
 pub use error::ImpactError;
+pub use plan::{Planned, check_plan};

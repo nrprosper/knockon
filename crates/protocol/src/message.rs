@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ImpactPage, ImpactScope, NestPage, ProtocolVersion};
+use crate::{
+    Applied, ImpactPage, ImpactScope, NestPage, NewParameter, Plan, ProtocolVersion, Signature,
+};
 
 pub type RequestId = u64;
 
@@ -87,6 +89,38 @@ pub enum Query {
     },
     /// The modules, providers and routes of a NestJS project. Since version 1.4.
     Nest,
+    /// Plans another name for a symbol. Since version 1.5, like all below. The answer is a plan,
+    /// and then pages about what it would break.
+    Rename {
+        file: PathBuf,
+        line: u32,
+        column: u32,
+        name: String,
+    },
+    /// Plans another place for a file or folder.
+    Move {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    /// The parameters of a function, method or constructor.
+    Signature {
+        file: PathBuf,
+        line: u32,
+        column: u32,
+    },
+    /// Plans other parameters, and fitting arguments in every call.
+    ChangeSignature {
+        file: PathBuf,
+        line: u32,
+        column: u32,
+        parameters: Vec<NewParameter>,
+    },
+    /// Plans to take back the last refactoring.
+    Undo,
+    /// Writes a plan. The user has to confirm it first.
+    Apply {
+        plan: u64,
+    },
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -170,6 +204,9 @@ pub enum Response {
     },
     Impact(Box<ImpactPage>),
     Nest(NestPage),
+    Plan(Plan),
+    Signature(Signature),
+    Applied(Applied),
     Failed(Failure),
 }
 
