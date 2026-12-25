@@ -122,8 +122,8 @@ impl NativeEngine {
         lock(&self.configs).clone()
     }
 
-    // The API is a second connection, so it could overtake the configs we just sent.
-    fn wait_for_server(&self) -> Result<(), EngineError> {
+    // The API is a second connection, so it could overtake what we just sent.
+    pub(super) fn wait_for_server(&self) -> Result<(), EngineError> {
         match self
             .server
             .request("knockon/sync", &json!({}), &Cancel::default())

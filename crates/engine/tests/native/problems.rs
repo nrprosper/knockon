@@ -130,3 +130,22 @@ fn names_in(directory: &Path) -> Vec<PathBuf> {
     names.sort();
     names
 }
+
+#[test]
+fn an_edit_is_seen_by_the_very_next_check() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("next-check");
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("tsconfig.json"), "{}").unwrap();
+    let file = root.join("a.ts");
+    fs::write(&file, "export const a: number = 1;\n").unwrap();
+    let engine = start_in(&root);
+    // Without waiting for the engine, only some of these see old errors.
+    for round in 0..10 {
+        let (value, errors) = [("''", 1), ("1", 0)][round % 2];
+        fs::write(&file, format!("export const a: number = {value};\n")).unwrap();
+        let (file, kind) = (file.clone(), ChangeKind::Changed);
+        engine.files_changed(&[FileChange { file, kind }]).unwrap();
+        assert_eq!(everywhere(&engine, &root).len(), errors, "round {round}");
+    }
+}

@@ -175,7 +175,8 @@ impl CodeEngine for NativeEngine {
             "workspace/didChangeWatchedFiles",
             &json!({ "changes": messages }),
         )?;
-        self.update_shortened(changes)
+        self.update_shortened(changes)?;
+        self.wait_for_server()
     }
 }
 
