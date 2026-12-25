@@ -141,4 +141,19 @@ mod tests {
         let sent = questions.set_ready(true);
         assert_eq!(sent, [ClientMessage::Request { id: 2, query }]);
     }
+
+    #[test]
+    fn a_write_is_never_asked_twice_and_its_answer_still_counts() {
+        let mut questions = Questions::default();
+        questions.set_ready(true);
+        questions.ask(Topic::Apply, Query::Apply { plan: 1 });
+        questions.set_ready(false);
+        assert!(questions.set_ready(true).is_empty());
+        let failure = knockon_protocol::Failure {
+            error: knockon_protocol::ErrorKind::InvalidRequest,
+            message: String::new(),
+        };
+        let answer = Response::Failed(failure);
+        assert_eq!(questions.settle(1, &answer), Some(Topic::Apply));
+    }
 }
