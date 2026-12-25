@@ -8,15 +8,10 @@ use knockon_client::{Client, runtime_directory};
 use knockon_protocol::Endpoint;
 
 pub fn run(root: &Path) -> io::Result<()> {
-    let name = root
-        .file_name()
-        .unwrap_or(root.as_os_str())
-        .to_string_lossy()
-        .into_owned();
     let endpoint = Endpoint::new(&runtime_directory(), root);
-    let (root, log) = (root.to_owned(), endpoint.log.clone());
-    let launch = Box::new(move || launch_daemon(&root, &log));
-    knockon_tui::run(name, |on_event| {
+    let (project, log) = (root.to_owned(), endpoint.log.clone());
+    let launch = Box::new(move || launch_daemon(&project, &log));
+    knockon_tui::run(root, |on_event| {
         Client::start(endpoint, "tui", launch, on_event)
     })
 }

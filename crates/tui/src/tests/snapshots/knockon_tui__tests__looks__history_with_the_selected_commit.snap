@@ -1,0 +1,20 @@
+---
+source: crates/tui/src/tests/looks.rs
+expression: "user.screen(110, 16)"
+---
+" knockon   1 Changes 3  2 History  3 Branches                                         shop  main   connecting "
+" 620fcd2 main docs: add a readme        Ada  2d  bf6bf08 +31                                                  "
+" bf6bf08 feature/audit feat: users and… Ada  2d  feat: users and orders                                      ▐"
+"                                                 Ada Lovelace, 2d ago                                        ▐"
+"                                                                                                             ▐"
+"                                                 src/orders.ts                                             +1▐"
+"                                                     1 + export const orders = [];                            "
+"                                                                                                              "
+"                                                 src/users.ts                                             +30 "
+"                                                     1 + line 1                                               "
+"                                                     2 + line 2                                               "
+"                                                     3 + line 3                                               "
+"                                                     4 + line 4                                               "
+"                                                     5 + line 5                                               "
+"                                                     6 + line 6                                               "
+" enter open commit                                                                            ? keys   q quit "
