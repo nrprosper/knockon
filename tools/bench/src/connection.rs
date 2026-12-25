@@ -6,7 +6,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use knockon_client::{Client, ClientEvent};
-use knockon_protocol::{ClientMessage, Endpoint, IndexState, Query, Response, ServerMessage};
+use knockon_protocol::{
+    ClientMessage, Endpoint, IndexState, Query, RequestId, Response, ServerMessage,
+};
 
 use crate::interface::Runtime;
 use crate::report::Report;
@@ -121,11 +123,27 @@ impl Connection {
         }
     }
 
-    pub fn ask(&mut self, query: Query) -> io::Result<Answer> {
+    /// Sends a query without waiting for the answer.
+    pub fn start(&mut self, query: Query) -> RequestId {
         self.next_id += 1;
         let id = self.next_id;
-        let asked = Instant::now();
         self.client.send(ClientMessage::Request { id, query });
+        id
+    }
+
+    pub fn cancel(&self, id: RequestId) {
+        self.client.send(ClientMessage::Cancel { id });
+    }
+
+    /// Waits until the daemon has seen an edit.
+    pub fn wait_for_change(&self) -> io::Result<()> {
+        while self.next()? != ServerMessage::WorkspaceChanged {}
+        Ok(())
+    }
+
+    pub fn ask(&mut self, query: Query) -> io::Result<Answer> {
+        let asked = Instant::now();
+        let id = self.start(query);
         let (mut first, mut responses) = (None, Vec::new());
         loop {
             let ServerMessage::Response {
@@ -145,6 +163,7 @@ impl Connection {
                 }
                 Response::Usages(page) => page.last,
                 Response::Problems(page) => page.last,
+                Response::Impact(page) => page.last,
                 _ => true,
             };
             responses.push(response);

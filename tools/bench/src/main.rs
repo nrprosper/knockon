@@ -4,6 +4,7 @@ mod code;
 mod connection;
 mod fake_daemon;
 mod git;
+mod impact;
 mod interface;
 mod memory;
 mod pty;
@@ -18,7 +19,7 @@ use std::{env, io};
 use report::Report;
 
 const HELP: &str =
-    "Usage: knockon-bench <ui | git | usages | code | problems> <PROJECT> [--json FILE]";
+    "Usage: knockon-bench <ui | git | usages | code | problems | impact> <PROJECT> [--json FILE]";
 
 fn main() -> ExitCode {
     match run() {
@@ -49,6 +50,7 @@ fn run() -> io::Result<bool> {
         "ui" => interface::measure(&project, &mut report)?,
         "git" => git::measure(&project, &mut report)?,
         "code" => code::measure(&project, &mut report)?,
+        "impact" => impact::measure(&project, &mut report)?,
         "problems" => code::measure_problems(&project, &mut report)?,
         "usages" => usages::measure(&project, &mut report)?,
         _ => return Err(io::Error::other(HELP)),
