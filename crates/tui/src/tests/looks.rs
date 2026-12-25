@@ -139,3 +139,17 @@ fn a_folder_without_git_says_so() {
     app.refresh();
     assert!(app.screen(110, 6).contains("not a git repository"));
 }
+
+#[test]
+fn narrow_terminals_name_only_the_open_tab() {
+    let mut user = User::with_changes();
+    let header = |user: &mut User| user.screen(80, 10).lines().next().unwrap().to_owned();
+    let changes = header(&mut user);
+    assert!(
+        changes.contains("1 Changes 3  2  3  4  5  6 ") && changes.contains("main"),
+        "{changes}"
+    );
+    user.press("6");
+    let nest = header(&mut user);
+    assert!(nest.contains(" 1 3  2  3  4  5  6 Nest "), "{nest}");
+}

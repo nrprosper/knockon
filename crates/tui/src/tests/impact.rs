@@ -1,7 +1,7 @@
 use knockon_client::ClientEvent;
 use knockon_protocol::{
-    AffectedTest, ChangedSymbol, EditKind, ImpactPage, ImpactScope, Location, NewProblem, Query,
-    ServerMessage, SymbolKind, Usage,
+    AffectedRoute, AffectedTest, ChangedSymbol, EditKind, ImpactPage, ImpactScope, Location,
+    LostRoute, MissingProvider, NewProblem, Query, ServerMessage, SymbolKind, Usage,
 };
 
 use super::daemon::problem;
@@ -213,4 +213,74 @@ fn without_edits_there_is_nothing_to_reach() {
         screen.contains("No code has changed since the last commit, only 2 other files"),
         "{screen}"
     );
+}
+
+/// The edit also takes a provider, a route and a guard away.
+fn with_broken_app() -> User {
+    let mut user = with_impact();
+    let lost = |method: &str, path: &str, guards: &[&str]| LostRoute {
+        method: method.to_owned(),
+        path: path.to_owned(),
+        handler: "UsersController.find".to_owned(),
+        location: at(&user, "src/users.ts", 2),
+        guards: guards.iter().map(|guard| (*guard).to_owned()).collect(),
+    };
+    let route = |change| AffectedRoute {
+        change,
+        method: "GET".to_owned(),
+        path: "/users/:id".to_owned(),
+        handler: "UsersController.find".to_owned(),
+        location: at(&user, "src/users.ts", 2),
+    };
+    let page = ImpactPage {
+        routes: vec![route(0), route(1)],
+        missing: vec![MissingProvider {
+            class: "Orders".to_owned(),
+            needs: "Users".to_owned(),
+            module: "OrdersModule".to_owned(),
+            location: at(&user, "src/orders.ts", 2),
+        }],
+        lost_routes: vec![
+            lost("GET", "/admin", &["AuthGuard"]),
+            lost("DELETE", "/users/:id", &[]),
+        ],
+        ..ImpactPage::default()
+    };
+    user.daemon.impact.insert(1, page.clone());
+    user.daemon.staged_impact.insert(1, page);
+    edit(&mut user);
+    user
+}
+
+#[test]
+fn an_edit_that_breaks_the_app_says_how() {
+    let mut user = with_broken_app();
+    let header = user.screen(130, 24).lines().next().unwrap().to_owned();
+    assert!(header.contains("Impact 4"), "{header}");
+    user.press("5");
+    insta::assert_snapshot!(user.screen(130, 24));
+    user.press("tab j enter");
+    let screen = user.screen(130, 24);
+    assert!(
+        screen.contains("src/orders.ts") && screen.contains("line 2"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_commit_that_breaks_the_app_says_so() {
+    let mut user = with_broken_app();
+    user.git(&["add", "--all"]);
+    user.refresh();
+    user.press("c");
+    let screen = user.screen(100, 18);
+    for text in [
+        "1 new error, 1 missing provider, 1 lost route, 1 lost guard",
+        "Orders needs Users",
+        "GET /admin loses AuthGuard",
+        "DELETE /users/:id is gone",
+        "and 1 more, press 5 to see them",
+    ] {
+        assert!(screen.contains(text), "{text}: {screen}");
+    }
 }

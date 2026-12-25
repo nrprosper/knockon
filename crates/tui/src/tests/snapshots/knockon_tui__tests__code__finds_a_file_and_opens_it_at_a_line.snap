@@ -2,7 +2,7 @@
 source: crates/tui/src/tests/code.rs
 expression: "user.screen(100, 14)"
 ---
-" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact            shop  main   ready "
+" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact  6 Nest          main   ready "
 " Find file  users:2                                                                         2 files "
 " users.ts  src                                src/users.ts                                          "
 "                                              1  export class Users {                               "

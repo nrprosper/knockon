@@ -218,6 +218,7 @@ fn key_event(name: &str) -> KeyEvent {
         "tab" => KeyCode::Tab,
         "enter" => KeyCode::Enter,
         "esc" => KeyCode::Esc,
+        "backspace" => KeyCode::Backspace,
         "space" => KeyCode::Char(' '),
         "ctrl+c" => return KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
         "ctrl+o" => return KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),

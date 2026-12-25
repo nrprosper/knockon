@@ -90,6 +90,24 @@ impl List {
         u16::try_from(row).ok().filter(|_| row < self.height)
     }
 
+    /// Moves to the closest row that is more than a title.
+    pub fn leave_titles(
+        &mut self,
+        length: usize,
+        is_going_up: bool,
+        is_title: impl Fn(usize) -> bool,
+    ) {
+        let at = self.selected;
+        let up = || (0..=at).rev().find(|row| *row < length && !is_title(*row));
+        let down = || (at..length).find(|row| !is_title(*row));
+        let found = if is_going_up {
+            up().or_else(down)
+        } else {
+            down().or_else(up)
+        };
+        self.selected = found.unwrap_or(0);
+    }
+
     pub fn clamp(&mut self, length: usize) {
         self.selected = self.selected.min(length.saturating_sub(1));
     }

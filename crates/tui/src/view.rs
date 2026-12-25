@@ -11,7 +11,7 @@ use crate::text::printable;
 use crate::theme::Theme;
 use crate::widgets::{fill, padded, row};
 
-const ROOM_FOR_PROJECT: u16 = 90;
+const ROOM_FOR_PROJECT: u16 = 110;
 /// What the keys on the right of the footer take, with a gap.
 const ROOM_FOR_REST: usize = 28;
 
@@ -35,6 +35,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
         (_, Tab::Branches) => app.branches.draw(frame, body, app.now, theme),
         (_, Tab::Problems) => app.problems.draw(frame, body, &app.root, is_loading, theme),
         (_, Tab::Impact) => app.impact.draw(frame, body, &app.root, is_loading, theme),
+        (_, Tab::Nest) => app.nest.draw(frame, body, &app.root, is_loading, theme),
     }
     if let Some(finder) = &mut app.finder {
         finder.draw(frame, body, is_loading, theme);
@@ -47,40 +48,54 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
 
 fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     fill(frame, area, theme.bar);
-    let mut left = vec![Span::styled(" knockon  ", theme.accent)];
-    let number = |count: usize| match count {
-        0 => String::new(),
-        count => format!(" {count}"),
-    };
-    let changes = number(app.changes.count());
-    let problems = number(app.problems.count());
-    let breaks = number(app.impact.count());
+    let right = state(app, area.width, theme);
+    let width = |spans: &[Span]| spans.iter().map(Span::width).sum::<usize>();
+    let mut left = tabs(app, true, theme);
+    if width(&left) + width(&right) >= usize::from(area.width) {
+        left = tabs(app, false, theme);
+    }
+    frame.render_widget(row(left, right, area.width), area);
+}
+
+/// Without room for all names, only the open one has its name.
+fn tabs(app: &App, has_room: bool, theme: &Theme) -> Vec<Span<'static>> {
+    let mut spans = vec![Span::styled(" knockon  ", theme.accent)];
     for (key, name, count, tab) in [
-        ("1", "Changes", changes, Tab::Changes),
-        ("2", "History", String::new(), Tab::History),
-        ("3", "Branches", String::new(), Tab::Branches),
-        ("4", "Problems", problems, Tab::Problems),
-        ("5", "Impact", breaks, Tab::Impact),
+        ("1", "Changes", app.changes.count(), Tab::Changes),
+        ("2", "History", 0, Tab::History),
+        ("3", "Branches", 0, Tab::Branches),
+        ("4", "Problems", app.problems.count(), Tab::Problems),
+        ("5", "Impact", app.impact.count(), Tab::Impact),
+        ("6", "Nest", app.nest.count(), Tab::Nest),
     ] {
-        let (key_style, style) = if app.tab == tab {
+        let is_open = app.tab == tab;
+        let (key_style, style) = if is_open {
             let open = theme.selected.patch(theme.strong);
             (theme.selected.patch(theme.muted), open)
         } else {
             (theme.faint, theme.muted)
         };
-        left.push(Span::styled(format!(" {key} "), key_style));
-        left.push(Span::styled(name, style));
-        let is_bad = matches!(tab, Tab::Problems | Tab::Impact) && !count.is_empty();
-        let count_style = if is_bad {
-            style.patch(theme.bad)
-        } else {
-            style
+        let has_name = has_room || is_open;
+        spans.push(Span::styled(format!(" {key} "), key_style));
+        spans.push(Span::styled(if has_name { name } else { "" }, style));
+        let count_style = match tab {
+            Tab::Problems | Tab::Impact | Tab::Nest => style.patch(theme.bad),
+            Tab::Changes | Tab::History | Tab::Branches => style,
         };
-        left.push(Span::styled(format!("{count} "), count_style));
+        let count = match (count, has_name) {
+            (0, true) => " ".to_owned(),
+            (0, false) => String::new(),
+            (count, true) => format!(" {count} "),
+            (count, false) => format!("{count} "),
+        };
+        spans.push(Span::styled(count, count_style));
     }
+    spans
+}
 
+fn state(app: &App, width: u16, theme: &Theme) -> Vec<Span<'static>> {
     let mut right = Vec::new();
-    if area.width >= ROOM_FOR_PROJECT {
+    if width >= ROOM_FOR_PROJECT {
         let project = printable(app.project.as_bytes());
         right.push(Span::styled(format!("{project}  "), theme.muted));
     }
@@ -99,7 +114,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let (text, style) = status(app, theme);
     right.push(Span::styled(text, style));
     right.push(Span::raw(" "));
-    frame.render_widget(row(left, right, area.width), area);
+    right
 }
 
 fn status(app: &App, theme: &Theme) -> (String, Style) {
@@ -199,6 +214,7 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
         ],
         (Tab::Problems, ..) => app.problems.hints(),
         (Tab::Impact, ..) => app.impact.hints(),
+        (Tab::Nest, ..) => app.nest.hints(),
         (Tab::Branches, ..) => vec![("enter", "switch"), ("N", "new branch")],
     }
 }

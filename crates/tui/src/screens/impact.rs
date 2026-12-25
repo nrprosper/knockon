@@ -12,7 +12,7 @@ use super::findings::{Findings, Tally};
 use super::{Focus, halves, letter};
 use crate::effect::Effect;
 use crate::questions::Topic;
-use crate::text::{count, printable, short_path};
+use crate::text::{count, printable, short_name};
 use crate::theme::Theme;
 use crate::widgets::{List, ListLook, Step, fill, note, padded, row};
 use crate::work::Look;
@@ -42,6 +42,9 @@ pub struct Impact {
 enum Row {
     Heading(&'static str, usize),
     Problem(usize),
+    Missing(usize),
+    LostRoute(usize),
+    Route(usize),
     /// Holds its place in the list of lines as well.
     Usage(usize, usize),
     Test(usize),
@@ -115,7 +118,7 @@ impl Impact {
 
     /// How many places broke, for the number beside the screen's name.
     pub fn count(&self) -> usize {
-        self.found.problems.len()
+        self.found.breaks()
     }
 
     // The first row stands for all changes together.
@@ -144,6 +147,25 @@ impl Impact {
         section(
             "Breaks",
             self.found.problems_of(of).map(Row::Problem).collect(),
+        );
+        if of.is_none() {
+            let missing = 0..self.found.missing.len();
+            section(
+                "Nest can't start without",
+                missing.map(Row::Missing).collect(),
+            );
+            let lost = self.found.lost_routes.iter().enumerate();
+            let (gone, open): (Vec<_>, Vec<_>) = lost.partition(|(_, lost)| lost.guards.is_empty());
+            let rows = |lost: Vec<(usize, _)>| {
+                let lost = lost.into_iter().map(|(index, _)| index);
+                lost.map(Row::LostRoute).collect()
+            };
+            section("Routes that are gone", rows(gone));
+            section("Routes that lost a guard", rows(open));
+        }
+        section(
+            "Routes that run it",
+            self.found.routes_of(of).map(Row::Route).collect(),
         );
         section(
             "Tests that run it",
@@ -176,19 +198,9 @@ impl Impact {
     }
 
     fn leave_heading(&mut self, is_going_up: bool) {
-        let is_title = |row: &Row| matches!(row, Row::Heading(..) | Row::Gap);
-        let at = self.details.selected;
-        let rest = |mut rows: Box<dyn Iterator<Item = usize>>| {
-            rows.find(|index| self.rows.get(*index).is_some_and(|row| !is_title(row)))
-        };
-        let up = || rest(Box::new((0..=at).rev()));
-        let down = || rest(Box::new(at..self.rows.len()));
-        let found = if is_going_up {
-            up().or_else(down)
-        } else {
-            down().or_else(up)
-        };
-        self.details.selected = found.unwrap_or(0);
+        let rows = &self.rows;
+        let is_title = |index: usize| matches!(rows[index], Row::Heading(..) | Row::Gap);
+        self.details.leave_titles(rows.len(), is_going_up, is_title);
     }
 
     fn place(&self) -> Option<Location> {
@@ -199,6 +211,9 @@ impl Impact {
         Some(match *self.rows.get(self.details.selected)? {
             Row::Problem(index) => self.found.problems[index].problem.start.clone(),
             Row::Usage(index, _) => self.found.usages[index].location.clone(),
+            Row::Missing(index) => self.found.missing[index].location.clone(),
+            Row::LostRoute(index) => self.found.lost_routes[index].location.clone(),
+            Row::Route(index) => self.found.routes[index].location.clone(),
             Row::Test(index) => self.found.tests[index].location.clone(),
             Row::Heading(..) | Row::Gap => return None,
         })
@@ -324,13 +339,10 @@ impl Impact {
         if self.found.is_empty() {
             return spans;
         }
-        let breaks = self.found.problems.len();
-        if breaks > 0 {
-            spans.push(Span::styled(
-                format!("  {}", count(breaks, "new error")),
-                theme.bad,
-            ));
-        } else if self.found.is_complete {
+        for text in self.found.broken() {
+            spans.push(Span::styled(format!("  {text}"), theme.bad));
+        }
+        if self.found.breaks() == 0 && self.found.is_complete {
             spans.push(Span::styled("  breaks nothing", theme.good));
         }
         let base = format!("  compared with {}", printable(self.found.base.as_bytes()));
@@ -419,16 +431,17 @@ impl Impact {
             let text = format!("{}:{}", short_name(root, &place.file), place.line);
             vec![Span::styled(text, theme.muted)]
         };
+        let broken = |text: &str, at: &Location, width| {
+            let text = Span::raw(format!("   {}", printable(text.as_bytes())));
+            row(vec![text], place(at, theme), width)
+        };
         self.details
             .draw(frame, area, rows.len(), look, |index, width| {
                 let (text, at) = match &rows[index] {
                     Row::Gap => return Line::raw(""),
                     Row::Heading(title, count) => {
-                        let style = if *title == "Breaks" {
-                            theme.bad
-                        } else {
-                            theme.strong
-                        };
+                        let is_good = title.ends_with("run it") || *title == "Used by";
+                        let style = if is_good { theme.strong } else { theme.bad };
                         let count = Span::styled(format!("  {count}"), theme.muted);
                         return Line::from(vec![Span::styled(format!(" {title}"), style), count]);
                     }
@@ -436,6 +449,30 @@ impl Impact {
                         let problem = &found.problems[*index].problem;
                         let first = problem.message.lines().next().unwrap_or_default();
                         (first, &problem.start)
+                    }
+                    Row::Missing(index) => {
+                        let missing = &found.missing[*index];
+                        let text = format!(
+                            "{} for {} in {}",
+                            missing.needs, missing.class, missing.module
+                        );
+                        return broken(&text, &missing.location, width);
+                    }
+                    Row::LostRoute(index) => {
+                        let lost = &found.lost_routes[*index];
+                        let text = format!("{:<8}{}", lost.method, lost.path);
+                        let text = match lost.guards.as_slice() {
+                            [] => text,
+                            guards => format!("{text}  {}", guards.join(", ")),
+                        };
+                        return broken(&text, &lost.location, width);
+                    }
+                    Row::Route(index) => {
+                        let route = &found.routes[*index];
+                        let method = format!("   {:<8}", route.method);
+                        let path = Span::raw(printable(route.path.as_bytes()));
+                        let left = vec![Span::styled(method, theme.muted), path];
+                        return row(left, place(&route.location, theme), width);
                     }
                     Row::Usage(index, line) => {
                         let text = lines.get(*line).map_or("", String::as_str);
@@ -477,12 +514,4 @@ fn tally(tally: Tally, widest: Tally, theme: &Theme) -> Vec<Span<'static>> {
         spans.insert(0, breaks);
     }
     spans
-}
-
-// Folders often say more than the file, as in `users/services/users.ts`.
-fn short_name(root: &Path, file: &Path) -> String {
-    let path = short_path(root, file);
-    let mut slashes = path.rmatch_indices('/');
-    let start = slashes.nth(2).map_or(0, |(at, _)| at + 1);
-    path[start..].to_owned()
 }

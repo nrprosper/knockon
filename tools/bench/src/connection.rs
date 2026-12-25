@@ -164,6 +164,7 @@ impl Connection {
                 Response::Usages(page) => page.last,
                 Response::Problems(page) => page.last,
                 Response::Impact(page) => page.last,
+                Response::Nest(page) => page.last,
                 _ => true,
             };
             responses.push(response);
