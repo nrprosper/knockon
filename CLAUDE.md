@@ -1,0 +1,58 @@
+# CLAUDE.md
+
+knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a change breaks before you commit it. Product, targets and phases: [DESIGN.md](DESIGN.md). Work on one phase at a time, then stop and report.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `crates/protocol` | Messages, version, framing, socket location. No I/O |
+| `crates/engine` | The `CodeEngine` trait and the native TypeScript 7 adapter |
+| `crates/daemon` | Socket server, sessions, lifecycle, file watching |
+| `crates/client` | Connects to the daemon and starts it. Shared by every front end |
+| `crates/tui` | The Ratatui interface |
+| `crates/knockon` | The binary, and the only place that wires crates together |
+| `tools/bench` | Measures the targets against the real binary |
+| `tools/engine-compare` | Compares the native and Node engines |
+| `fixtures/nest-sample` | Sample NestJS app. `expected.json` is labelled by hand |
+
+How it works: [docs/architecture.md](docs/architecture.md). Decisions and evidence: [docs/decisions.md](docs/decisions.md).
+
+## Commands
+
+```sh
+scripts/fetch-engine.sh                       # pinned TypeScript engine, once
+pnpm --dir fixtures/nest-sample install --ignore-workspace --ignore-scripts
+
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo deny check
+
+cargo build --workspace --release
+scripts/prepare-fixture.sh                    # the sample app as its own Git project
+target/release/knockon target/nest-sample     # try it
+target/release/knockon-bench ui target/nest-sample
+target/release/knockon-bench usages <git root>
+scripts/check-promises.sh                     # no network, no changed files
+pnpm --dir tools/engine-compare fixture       # both engines against the labels
+```
+
+## Hard rules
+
+1. **Never change project files** without a preview and a confirmation. Refactors must be undoable.
+2. **No network and no telemetry.** `deny.toml` bans network crates and `scripts/check-promises.sh` traces a real run. The engine starts without a `PATH`, because it would otherwise run `npm`.
+3. **Never run a destructive Git command** without asking the user.
+4. **Never block the interface.** Socket, engine and Git work happen on other threads.
+5. **Never lower a target quietly.** Report the number.
+6. **Keep crate boundaries.** `crates/knockon/tests/boundaries.rs` lists what each crate may use.
+7. **Expected fixture answers are written by hand**, never copied from an engine's output.
+8. **No private code.** Nothing from a private repository goes into this one, including names and benchmark output.
+9. **Ask before adding a dependency.** Pin exact versions.
+
+## Style
+
+- Small files with one job. Names don't repeat their folder.
+- Comments are short one-liners, and only where the code can't explain itself.
+- Every check must be shown to fail when it should.
+- Conventional Commits with a scope, and no AI attribution.
