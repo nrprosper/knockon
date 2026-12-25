@@ -482,7 +482,7 @@ fn edits_are_compared_with_git() {
         let Response::Impact(page) = connection.response().1 else {
             panic!("unexpected answer")
         };
-        pages.push(page);
+        pages.push(*page);
     }
     assert_eq!((pages[0].base.as_str(), pages[0].skipped), ("nothing", 1));
     let problems: usize = pages.iter().map(|page| page.problems.len()).sum();

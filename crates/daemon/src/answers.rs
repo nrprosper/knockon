@@ -1,10 +1,12 @@
+use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use knockon_engine::{Cancel, CodeEngine, EngineError, Position};
+use knockon_engine::{Cancel, CodeEngine, EngineError, Position, Version};
 use knockon_git::Repository;
 use knockon_impact::{ImpactError, analyse};
-use knockon_protocol::{Location, Problem, ProblemsPage, Query, Response, UsagesPage};
+use knockon_nest::Nest;
+use knockon_protocol::{Location, NestPage, Problem, ProblemsPage, Query, Response, UsagesPage};
 
 use crate::state::Shared;
 
@@ -71,8 +73,15 @@ pub fn answer(
             let engine = engine()?;
             let repository = Repository::new(shared.root.clone());
             return analyse(engine.as_ref(), &repository, scope, cancel, &|page| {
-                respond(Response::Impact(page));
+                respond(Response::Impact(Box::new(page)));
             });
+        }
+        Query::Nest => {
+            let engine = engine()?;
+            let repository = Repository::new(shared.root.clone());
+            let now = Version::default();
+            let nest = knockon_nest::read(engine.as_ref(), &repository, &now, cancel)?;
+            send_nest(nest, respond);
         }
         Query::Trust => respond(Response::Trust {
             typescript: engine()?.other_typescript(),
@@ -133,6 +142,26 @@ fn send_problems(
         respond(page(problems, count(done) + 1, total));
     }
     Ok(())
+}
+
+fn send_nest(nest: Nest, respond: &impl Fn(Response)) {
+    let missing = nest.missing();
+    let mut modules = nest.modules.into_iter();
+    let mut routes = nest.routes.into_iter();
+    let mut page = NestPage {
+        missing,
+        ..NestPage::default()
+    };
+    loop {
+        page.modules = modules.by_ref().take(PAGE_SIZE).collect();
+        page.routes = routes.by_ref().take(PAGE_SIZE).collect();
+        page.last = modules.len() + routes.len() == 0;
+        let is_last = page.last;
+        respond(Response::Nest(mem::take(&mut page)));
+        if is_last {
+            return;
+        }
+    }
 }
 
 fn page(problems: Vec<Problem>, checked: u32, total: u32) -> Response {

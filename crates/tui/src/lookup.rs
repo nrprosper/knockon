@@ -111,7 +111,7 @@ impl App {
                 }
                 return effects;
             }
-            (Topic::Impact, Response::Impact(page)) => return self.impact.add(page),
+            (Topic::Impact, Response::Impact(page)) => return self.impact.add(*page),
             (Topic::Commit, Response::Impact(page)) => {
                 if let Some(Dialog::Commit { check, .. }) = &mut self.dialog {
                     check.add(page);
