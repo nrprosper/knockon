@@ -106,9 +106,6 @@ impl Asked {
                 Response::Plan(found) => {
                     self.files += found.files;
                     self.notes += found.notes.len();
-                    for note in &found.notes {
-                        eprintln!("{}: {note:?}", found.title);
-                    }
                     plan = Some(found);
                 }
                 Response::Impact(page) => {

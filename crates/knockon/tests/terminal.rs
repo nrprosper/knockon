@@ -286,6 +286,46 @@ fn reads_an_app_and_warns_before_it_can_no_longer_start() {
     fs::remove_dir_all(&session.folder).unwrap();
 }
 
+#[test]
+fn renames_only_after_a_preview_and_takes_it_back() {
+    let price = "export function totalPrice(count: number) {\n  return count * 5;\n}\n";
+    let shop = "import { totalPrice } from './price';\ntotalPrice(2);\n";
+    let files = [
+        ("tsconfig.json", "{}"),
+        ("price.ts", price),
+        ("shop.ts", shop),
+    ];
+    let mut session = Session::open("rename", "none", &files, true);
+    session.wait_for("ready");
+    let project = session.commit();
+    let texts = || ["price.ts", "shop.ts"].map(|name| fs::read_to_string(project.join(name)));
+    let texts = || texts().map(Result::unwrap);
+    session.press("s");
+    session.press("totalPrice\r");
+    session.wait_for("totalPrice(count: number): number");
+    session.press("R");
+    session.wait_for("preview");
+    session.press("\x15fullPrice\r");
+    session.wait_for("Breaks nothing");
+    assert_eq!(texts(), [price, shop]);
+    session.press("y");
+    session.wait_for("undoes it");
+    let renamed = [price, shop].map(|text| text.replace("totalPrice", "fullPrice"));
+    assert_eq!(texts(), renamed);
+    session.press("U");
+    // "Undo" is on screen already, and only the rest is drawn.
+    session.wait_for("rename totalPrice to fullPrice");
+    session.wait_for("Breaks nothing");
+    session.press("y");
+    session.wait_for("undoes it");
+    assert_eq!(texts(), [price, shop]);
+    session.press("q");
+    assert!(Session::exit(&mut session.child).success());
+
+    session.stop_daemon();
+    fs::remove_dir_all(&session.folder).unwrap();
+}
+
 impl Session {
     fn commit(&self) -> PathBuf {
         let project = self.folder.join("project");
