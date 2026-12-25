@@ -5,6 +5,7 @@ use std::{env, io};
 use gpui_kit::component::TitleBar;
 use gpui_kit::{App, AppContext as _, WindowBounds, WindowOptions, px, size};
 use knockon_desktop::project::Project;
+use knockon_desktop::theme;
 use knockon_desktop::window::{self, Desk};
 
 const HELP: &str = "\
@@ -41,7 +42,7 @@ fn open(folder: Option<PathBuf>) -> io::Result<Project> {
 }
 
 fn show(project: Project) {
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = gpui_kit::application().with_assets(theme::Icons);
     app.run(move |cx: &mut App| {
         window::init(cx);
         let options = WindowOptions {

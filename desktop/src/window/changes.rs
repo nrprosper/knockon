@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use super::Desk;
+use super::frame::icon;
 use super::side::{Side, Source, Whose};
 
 impl Desk {
@@ -25,19 +26,18 @@ impl Desk {
         v_flex()
             .size_full()
             .min_w_0()
-            .child(self.toolbar(cx))
+            .child(self.tabs(cx))
             .child(div().flex_1().min_h_0().child(content))
             .into_any_element()
     }
 
-    fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (added, removed) = self.side().line_counts();
         let agent = self.task.as_ref().map(|task| &task.side);
         h_flex()
-            .h_11()
+            .h_9()
             .flex_none()
-            .px_3()
-            .gap_1()
+            .pr_2()
             .border_b_1()
             .border_color(cx.theme().border)
             .children(agent.map(|side| self.tab(Whose::Agent, "Claude's changes", side, cx)))
@@ -75,19 +75,19 @@ impl Desk {
         let files = side.patch.files.len();
         h_flex()
             .id(name)
-            .h_7()
-            .px_2()
+            .h_full()
+            .px_3()
             .gap_2()
-            .rounded(cx.theme().radius)
-            .text_sm()
             .text_color(cx.theme().muted_foreground)
+            // Always there, so that the text stays in its place.
+            .border_b_2()
+            .border_color(cx.theme().transparent)
             .when(is_shown, |tab| {
-                tab.bg(cx.theme().accent)
-                    .text_color(cx.theme().accent_foreground)
+                tab.border_color(cx.theme().primary)
+                    .text_color(cx.theme().foreground)
             })
-            .when(!is_shown, |tab| {
-                tab.hover(|tab| tab.text_color(cx.theme().foreground))
-            })
+            .when(!is_shown, |tab| tab.hover(|tab| tab.bg(cx.theme().muted)))
+            .child(icon("file-diff").small())
             .child(name)
             .when(files > 0, |tab| {
                 tab.child(
@@ -211,6 +211,7 @@ impl Desk {
             .child(
                 Diff::new(&source.diff)
                     .decorations([mark])
+                    .border_0()
                     .flex_1()
                     .min_h_0()
                     .w_full(),
@@ -246,6 +247,7 @@ fn edits(side: &Side, _: &mut Context<Desk>) -> AnyElement {
                 .text_color(cx.theme().danger)
                 .children(row.map(|row| SharedString::from(row.text.clone())))
         })
+        .border_0()
         .size_full()
         .into_any_element()
 }

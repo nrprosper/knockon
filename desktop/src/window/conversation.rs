@@ -13,22 +13,24 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, div, px,
 };
 
 use super::Desk;
+use super::frame::Tool;
 use super::pane::reused;
 use crate::agent::{Entry, State, Step};
 
 impl Desk {
-    pub(super) fn conversation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn conversation(&self, cx: &mut Context<Self>) -> AnyElement {
         v_flex()
             .size_full()
-            .bg(cx.theme().sidebar)
+            .child(self.tool_header(Tool::Claude, "Claude".into_any_element(), cx))
             .child(div().flex_1().min_h_0().child(reused(&self.story_pane)))
             .children(self.activity(cx))
             .children(self.question(cx))
             .child(self.composer(cx))
+            .into_any_element()
     }
 
     /// Everything above the text box.
@@ -176,16 +178,21 @@ impl Desk {
             .dropdown_caret(true)
             .tooltip("How much Claude may do before it asks (Shift+Tab)")
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                let menu = menu.min_w(px(280.));
                 modes.offered.iter().fold(menu, |menu, mode| {
                     let (desk, chosen) = (desk.clone(), mode.id.clone());
                     let (name, about) = (mode.name.clone(), mode.about.clone());
                     let item = PopupMenuItem::element(move |_, cx| {
-                        v_flex().py_1().child(name.clone()).child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(about.clone()),
-                        )
+                        let about = Some(about.clone()).filter(|about| !about.is_empty());
+                        v_flex()
+                            .py_1()
+                            .child(name.clone())
+                            .children(about.map(|about| {
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(about)
+                            }))
                     });
                     let item = item.accessibility_label(mode.name.clone());
                     menu.item(

@@ -243,6 +243,36 @@ fn the_mode_on_the_screen_is_the_one_in_effect(cx: &mut TestAppContext) {
     assert_eq!(screen.mode(), "Accept edits");
 }
 
+#[gpui_kit::test]
+fn a_hidden_panel_comes_back_for_a_question(cx: &mut TestAppContext) {
+    let sandbox = Sandbox::new("panels");
+    let mut screen = Screen::open(&sandbox, cx);
+    let press = |screen: &mut Screen, key: &str| {
+        let key = key.to_owned();
+        screen.see(move |window, cx| window.press(&key, cx));
+    };
+    press(&mut screen, "alt-1");
+    assert_eq!(screen.label("mode"), None);
+    // The text box had the keyboard, and the keys still work without it.
+    press(&mut screen, "alt-1");
+    assert!(screen.label("mode").is_some());
+
+    screen.write(&format!("edit {SERVICE}"));
+    press(&mut screen, "alt-1");
+    assert_eq!(screen.label("mode"), None);
+    screen.wait_for("question", |screen| screen.label(choice(1)).is_some());
+    screen.click(choice(1));
+
+    screen.wait_for_verdict();
+    let found = screen.findings().len();
+    screen.click("New errors");
+    assert!(screen.findings().len() < found, "nothing was folded");
+    screen.click("New errors");
+    assert_eq!(screen.findings().len(), found);
+    screen.click("What breaks");
+    assert!(screen.findings().is_empty());
+}
+
 /// One of the answers to a question of the agent.
 fn choice(number: usize) -> (&'static str, usize) {
     ("choice", number)

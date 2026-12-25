@@ -2,20 +2,19 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::message_scroller::MessageScrollerState;
-use gpui_kit::component::resizable::{h_resizable, resizable_panel};
-use gpui_kit::component::{ActiveTheme as _, StyledExt as _, Theme, TitleBar, h_flex, v_flex};
 use gpui_kit::{
-    AnyView, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Subscription, Task as Background, Window, div, px,
+    AnyView, AppContext as _, Context, Entity, FocusHandle, Subscription, Task as Background,
+    Window,
 };
 use knockon_git::Repository;
 
-use super::pane::{Pane, reused};
+use super::frame::Tool;
+use super::pane::Pane;
 use super::side::{Side, Whose};
 use super::task::{Task, make_copy};
-use super::{NextMode, Quit, ShowAgent, ShowYours, StopAgent};
 use crate::agent::{Modes, Order, Story};
 use crate::project::Project;
+use crate::theme;
 use crate::watch::{Folder, lock};
 
 /// Everything in the window.
@@ -33,9 +32,15 @@ pub struct Desk {
     pub(super) is_working: bool,
     /// Discard was pressed once.
     pub(super) is_sure: bool,
+    /// Panels at the side that are closed.
+    hidden: Vec<Tool>,
+    /// Groups of findings that are folded, by their titles.
+    pub(super) folded: Vec<&'static str>,
+    /// Keeps the keys working while the text box is hidden.
+    pub(super) focus: FocusHandle,
     pub(super) story_pane: AnyView,
-    changes_pane: AnyView,
-    findings_pane: AnyView,
+    pub(super) changes_pane: AnyView,
+    pub(super) findings_pane: AnyView,
     work: Option<Background<()>>,
     _composer: Subscription,
     _quit: Subscription,
@@ -48,9 +53,9 @@ impl Desk {
         #[cfg(feature = "measure")]
         window.on_next_frame(|_, _| crate::measure::moment("first frame"));
         // The system only tells once there is a window whether it is dark.
-        Theme::sync_system_appearance(Some(window), cx);
+        theme::follow_system(Some(window), cx);
         let appearance = cx.observe_window_appearance(window, |_, window, cx| {
-            Theme::sync_system_appearance(Some(window), cx);
+            theme::follow_system(Some(window), cx);
         });
         let composer = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -91,6 +96,9 @@ impl Desk {
             composer,
             is_working: false,
             is_sure: false,
+            hidden: Vec::new(),
+            folded: Vec::new(),
+            focus: cx.focus_handle(),
             story_pane: Pane::view(Self::story_so_far, cx),
             changes_pane: Pane::view(Self::changes, cx),
             findings_pane: Pane::view(Self::findings, cx),
@@ -174,6 +182,30 @@ impl Desk {
                 }
             });
         }));
+    }
+
+    pub(super) fn is_open(&self, tool: Tool) -> bool {
+        !self.hidden.contains(&tool)
+    }
+
+    pub(super) fn toggle(&mut self, tool: Tool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_open(tool) {
+            self.hidden.push(tool);
+        } else {
+            self.hidden.retain(|hidden| *hidden != tool);
+        }
+        if tool == Tool::Claude {
+            match self.is_open(tool) {
+                true => self.composer.update(cx, |text, cx| text.focus(window, cx)),
+                false => self.focus.focus(window, cx),
+            }
+        }
+        cx.notify();
+    }
+
+    /// A question that nobody sees would never be answered.
+    pub(super) fn reveal(&mut self, tool: Tool) {
+        self.hidden.retain(|hidden| *hidden != tool);
     }
 
     /// Before the first task there is no agent yet, and it starts in the chosen mode.
@@ -283,56 +315,5 @@ impl Desk {
         if let Some(task) = self.task.take() {
             cx.defer(|_| task.throw_away());
         }
-    }
-
-    fn title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        TitleBar::new().child(
-            h_flex()
-                .gap_2()
-                .text_sm()
-                .child(div().font_medium().child(self.project.name()))
-                .child(
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(self.branch.clone()),
-                ),
-        )
-    }
-}
-
-impl Render for Desk {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .id("desk")
-            .key_context("Desk")
-            .size_full()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .on_action(|_: &Quit, _, cx| cx.quit())
-            .on_action(cx.listener(|desk, _: &StopAgent, _, cx| desk.stop(cx)))
-            .on_action(cx.listener(|desk, _: &NextMode, _, cx| desk.switch_to_next(cx)))
-            .on_action(cx.listener(|desk, _: &ShowAgent, _, cx| desk.show(Whose::Agent, cx)))
-            .on_action(cx.listener(|desk, _: &ShowYours, _, cx| desk.show(Whose::Yours, cx)))
-            .child(self.title_bar(cx))
-            .child(
-                div().flex_1().min_h_0().child(
-                    h_resizable("panes")
-                        .child(
-                            resizable_panel()
-                                .size(px(400.))
-                                .size_range(px(300.)..px(640.))
-                                .fixed()
-                                .child(self.conversation(cx)),
-                        )
-                        .child(resizable_panel().child(reused(&self.changes_pane)))
-                        .child(
-                            resizable_panel()
-                                .size(px(340.))
-                                .size_range(px(240.)..px(560.))
-                                .fixed()
-                                .child(reused(&self.findings_pane)),
-                        ),
-                ),
-            )
     }
 }

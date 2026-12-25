@@ -9,6 +9,7 @@ use gpui_kit::{AppContext as _, Context, Task as Background};
 use knockon_git::{Copy, Repository};
 
 use super::Desk;
+use super::frame::Tool;
 use super::side::{Side, Whose};
 use crate::agent::{self, Event, Order, Permission, Setup, Touched};
 use crate::project::Project;
@@ -130,6 +131,7 @@ impl Desk {
             }
             Event::Update(update) => self.story.update(*update),
             Event::Asks(permission) => {
+                self.reveal(Tool::Claude);
                 if let Some(task) = &mut self.task {
                     task.permissions.push_back(permission);
                 }

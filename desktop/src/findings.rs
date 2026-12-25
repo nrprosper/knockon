@@ -14,8 +14,22 @@ pub struct Findings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub title: &'static str,
-    pub is_broken: bool,
+    pub about: About,
     pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum About {
+    /// Something that worked before the edits.
+    Broken,
+    Routes,
+    Tests,
+}
+
+impl Group {
+    pub fn is_broken(&self) -> bool {
+        self.about == About::Broken
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,12 +90,12 @@ impl Findings {
         let tests = tests.map(|test| row(test.name.clone(), String::new(), &test.location));
 
         let mut found = Self::default();
-        found.add("New errors", true, errors);
-        found.add("Nest can't start without", true, missing);
-        found.add("Routes that are gone", true, lost(true));
-        found.add("Routes that lost a guard", true, lost(false));
-        found.add("Routes that run a change", false, routes);
-        found.add("Tests that run a change", false, tests);
+        found.add("New errors", About::Broken, errors);
+        found.add("Nest can't start without", About::Broken, missing);
+        found.add("Routes that are gone", About::Broken, lost(true));
+        found.add("Routes that lost a guard", About::Broken, lost(false));
+        found.add("Routes that run a change", About::Routes, routes);
+        found.add("Tests that run a change", About::Tests, tests);
         if impact.is_partial {
             let limit = "The change reaches further than was followed, so there can be more.";
             found.limits.push(limit.to_owned());
@@ -95,7 +109,7 @@ impl Findings {
         found
     }
 
-    fn add(&mut self, title: &'static str, is_broken: bool, rows: impl Iterator<Item = Row>) {
+    fn add(&mut self, title: &'static str, about: About, rows: impl Iterator<Item = Row>) {
         let mut rows: Vec<_> = rows.collect();
         rows.sort_by(|one, other| (&one.file, one.line).cmp(&(&other.file, other.line)));
         // Several changes often reach the same one.
@@ -103,18 +117,14 @@ impl Findings {
         if rows.is_empty() {
             return;
         }
-        if is_broken {
+        if about == About::Broken {
             self.broken += rows.len();
         }
-        self.groups.push(Group {
-            title,
-            is_broken,
-            rows,
-        });
+        self.groups.push(Group { title, about, rows });
     }
 
     pub fn errors(&self) -> impl Iterator<Item = &Row> {
-        let broken = self.groups.iter().filter(|group| group.is_broken);
+        let broken = self.groups.iter().filter(|group| group.is_broken());
         broken.flat_map(|group| &group.rows)
     }
 }
