@@ -78,6 +78,8 @@ fn redraws(project: &Path, behaviour: Behaviour) -> io::Result<Vec<Duration>> {
 pub fn command(binary: &Path, project: &Path, runtime: &Runtime) -> Command {
     let mut command = Command::new(binary);
     command.arg(project).env("XDG_RUNTIME_DIR", &runtime.0);
+    // Everyone's own shell starts differently.
+    command.env("SHELL", "/bin/sh");
     command
 }
 
