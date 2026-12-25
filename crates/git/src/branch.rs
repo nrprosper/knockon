@@ -30,7 +30,7 @@ pub struct Tracking {
 }
 
 impl Repository {
-    /// Local branches first, each group with the newest work first.
+    /// The current branch, other local ones, then remote ones, each with the newest work first.
     pub fn branches(&self) -> Result<Vec<Branch>, GitError> {
         let mut command = self.git(["for-each-ref", "--sort=-committerdate"]);
         command
@@ -38,7 +38,7 @@ impl Repository {
             .args(["refs/heads", "refs/remotes"]);
         let output = text(&self.read(&mut command)?);
         let mut branches: Vec<_> = output.lines().filter_map(branch).collect();
-        branches.sort_by_key(|branch| branch.place == Place::Remote);
+        branches.sort_by_key(|branch| (branch.place == Place::Remote, !branch.is_current));
         Ok(branches)
     }
 
