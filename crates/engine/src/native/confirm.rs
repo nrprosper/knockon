@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use knockon_protocol::Confirmation;
@@ -22,14 +22,13 @@ impl NativeEngine {
         files: &[PathBuf],
         cancel: &Cancel,
     ) -> Result<Confirmation, EngineError> {
-        let mut by_config: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
-        for file in files.iter().filter(|file| is_code(file) && file.is_file()) {
-            if let Some(config) = self.config_of(file) {
-                by_config.entry(config).or_default().push(file.clone());
-            }
-        }
+        let wanted: Vec<_> = files
+            .iter()
+            .filter(|file| file.is_file())
+            .cloned()
+            .collect();
         let mut answer = Confirmation::default();
-        for (config, files) in by_config {
+        for (config, files) in self.by_config(&wanted) {
             let compiler = config.parent().and_then(Compiler::near);
             let Some(compiler) = compiler.filter(Compiler::is_another_engine) else {
                 continue;
@@ -50,8 +49,23 @@ impl NativeEngine {
         Ok(answer)
     }
 
-    /// The nearest project that includes the file.
-    fn config_of(&self, file: &Path) -> Option<PathBuf> {
+    /// Groups code files by the nearest project that includes them.
+    pub(super) fn by_config(&self, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+        let mut known: HashMap<PathBuf, HashSet<PathBuf>> = HashMap::new();
+        let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for file in files.iter().filter(|file| is_code(file)) {
+            if let Some(config) = self.config_of(file, &mut known) {
+                groups.entry(config).or_default().push(file.clone());
+            }
+        }
+        groups
+    }
+
+    fn config_of(
+        &self,
+        file: &Path,
+        known: &mut HashMap<PathBuf, HashSet<PathBuf>>,
+    ) -> Option<PathBuf> {
         let mut configs: Vec<_> = self
             .configs()
             .into_iter()
@@ -63,8 +77,11 @@ impl NativeEngine {
             .collect();
         configs.sort_by_key(|config| std::cmp::Reverse(config.components().count()));
         configs.into_iter().find(|config| {
-            let files = self.files_of(config).unwrap_or_default();
-            files.iter().any(|found| found == file)
+            let files = known.entry(config.clone()).or_insert_with(|| {
+                let files = self.files_of(config).unwrap_or_default();
+                files.into_iter().collect()
+            });
+            files.contains(file)
         })
     }
 }

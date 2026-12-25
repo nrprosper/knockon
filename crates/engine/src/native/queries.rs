@@ -1,13 +1,14 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use knockon_protocol::{Confirmation, Location, OutlineSymbol, Problem};
+use knockon_protocol::{Confirmation, Location, Problem};
 use serde_json::{Value, json};
 
 use super::engine::{NativeEngine, count};
-use super::{answers, description, problems, symbols, uri};
+use super::{answers, declarations, description, problems, symbols, uri};
 use crate::{
-    Cancel, ChangeKind, CodeEngine, EngineError, FileChange, FoundSymbols, OnProblems, Position,
+    Cancel, ChangeKind, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems,
+    Position, Version,
 };
 
 impl CodeEngine for NativeEngine {
@@ -69,11 +70,29 @@ impl CodeEngine for NativeEngine {
         })
     }
 
-    fn outline(&self, file: &Path, cancel: &Cancel) -> Result<Vec<OutlineSymbol>, EngineError> {
+    fn declarations(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Declaration>, EngineError> {
         let found = self
             .server
             .request("textDocument/documentSymbol", &document(file)?, cancel)?;
-        Ok(symbols::outline(file, &found))
+        let text = std::fs::read(file).unwrap_or_default();
+        Ok(declarations::read(&found, &String::from_utf8_lossy(&text)))
+    }
+
+    fn declarations_in(
+        &self,
+        texts: &[(&Path, &str)],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Declaration>>, EngineError> {
+        self.read_texts(texts, cancel)
+    }
+
+    fn problems_in(
+        &self,
+        version: &Version,
+        files: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Problem>, EngineError> {
+        self.check_version(version, files, cancel)
     }
 
     fn problems(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError> {
@@ -129,20 +148,34 @@ impl CodeEngine for NativeEngine {
 impl NativeEngine {
     fn problems_of(&self, config: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError> {
         self.with_snapshot(config, |snapshot| {
-            let project = answers::items(&snapshot["projects"])
-                .find(|project| project["configFileName"].as_str() == config.to_str());
-            let Some(project) = project else {
-                return Ok(Vec::new());
-            };
-            let params = json!({ "snapshot": snapshot["snapshot"], "project": project["handle"] });
-            let mut problems = Vec::new();
-            for method in ["getSyntacticDiagnostics", "getSemanticDiagnostics"] {
-                let found = self.api.request(method, &params, cancel)?;
-                problems.extend(problems::in_project(&found));
-            }
-            problems.sort_unstable();
-            Ok(problems)
+            self.diagnostics(snapshot, config, None, cancel)
         })
+    }
+
+    /// Asks for the errors of one project in a snapshot, or of only some of its files.
+    pub(super) fn diagnostics(
+        &self,
+        snapshot: &Value,
+        config: &Path,
+        files: Option<&[PathBuf]>,
+        cancel: &Cancel,
+    ) -> Result<Vec<Problem>, EngineError> {
+        let project = answers::items(&snapshot["projects"])
+            .find(|project| project["configFileName"].as_str() == config.to_str());
+        let Some(project) = project else {
+            return Ok(Vec::new());
+        };
+        let mut params = json!({ "snapshot": snapshot["snapshot"], "project": project["handle"] });
+        if let Some(files) = files {
+            params["files"] = json!(files);
+        }
+        let mut problems = Vec::new();
+        for method in ["getSyntacticDiagnostics", "getSemanticDiagnostics"] {
+            let found = self.api.request(method, &params, cancel)?;
+            problems.extend(problems::in_project(&found));
+        }
+        problems.sort_unstable();
+        Ok(problems)
     }
 }
 

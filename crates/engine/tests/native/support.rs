@@ -1,8 +1,10 @@
+use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use knockon_engine::Position;
 use knockon_engine::native::NativeEngine;
-use knockon_protocol::Location;
+use knockon_engine::{Position, is_skipped};
+use knockon_protocol::{Location, Problem};
 use serde_json::Value;
 
 pub fn fixture(name: &str) -> PathBuf {
@@ -55,4 +57,34 @@ pub fn position_of(symbol: &str, place: &str) -> Position {
 pub fn short(root: &Path, place: &Location) -> String {
     let file = place.file.strip_prefix(root).unwrap();
     format!("{}:{}", file.display(), place.line)
+}
+
+/// A copy of the sample app that a test may change.
+pub fn copy(name: &str) -> PathBuf {
+    let copy = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&copy);
+    copy_directory(&root(), &copy);
+    symlink(root().join("node_modules"), copy.join("node_modules")).unwrap();
+    copy
+}
+
+fn copy_directory(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_file() {
+            fs::copy(entry.path(), target).unwrap();
+        } else if !is_skipped(&entry.file_name().to_string_lossy()) {
+            copy_directory(&entry.path(), &target);
+        }
+    }
+}
+
+pub fn labels(root: &Path, problems: &[Problem]) -> Vec<String> {
+    let mut labels: Vec<_> = problems
+        .iter()
+        .map(|problem| format!("{} TS{}", short(root, &problem.start), problem.code))
+        .collect();
+    labels.sort();
+    labels
 }

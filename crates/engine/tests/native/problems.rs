@@ -1,45 +1,13 @@
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use knockon_engine::native::NativeEngine;
-use knockon_engine::{Cancel, ChangeKind, CodeEngine, FileChange, is_skipped};
-use knockon_protocol::Problem;
+use knockon_engine::{Cancel, ChangeKind, CodeEngine, FileChange};
 
-use crate::support::{expected, root, short, start_in, strings};
+use crate::support::{copy, expected, labels, root, start_in, strings};
 
 // The labels use the numbers of TypeScript 5.9. TypeScript 7 gives this one another number.
 const NUMBERED_DIFFERENTLY: (&str, &str) = ("users.ts:11 TS2345", "users.ts:11 TS2741");
-
-/// A copy of the sample app that a test may change.
-fn copy(name: &str) -> PathBuf {
-    let copy = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = fs::remove_dir_all(&copy);
-    copy_directory(&root(), &copy);
-    symlink(root().join("node_modules"), copy.join("node_modules")).unwrap();
-    copy
-}
-
-fn copy_directory(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap().map(Result::unwrap) {
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_file() {
-            fs::copy(entry.path(), target).unwrap();
-        } else if !is_skipped(&entry.file_name().to_string_lossy()) {
-            copy_directory(&entry.path(), &target);
-        }
-    }
-}
-
-fn labels(root: &Path, problems: &[Problem]) -> Vec<String> {
-    let mut labels: Vec<_> = problems
-        .iter()
-        .map(|problem| format!("{} TS{}", short(root, &problem.start), problem.code))
-        .collect();
-    labels.sort();
-    labels
-}
 
 fn everywhere(engine: &NativeEngine, root: &Path) -> Vec<String> {
     let mut all = Vec::new();

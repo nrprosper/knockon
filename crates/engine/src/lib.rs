@@ -8,7 +8,8 @@ mod skipped;
 
 pub use cancel::Cancel;
 pub use engine::{
-    ChangeKind, CodeEngine, FileChange, FoundSymbols, OnProblems, OnProgress, Position,
+    ChangeKind, CodeEngine, Declaration, FileChange, FoundSymbols, OnProblems, OnProgress,
+    Position, Role, Version,
 };
 pub use error::EngineError;
 pub use skipped::is_skipped;

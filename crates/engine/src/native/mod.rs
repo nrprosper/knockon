@@ -4,6 +4,7 @@ mod answers;
 mod compiler;
 mod config;
 mod confirm;
+mod declarations;
 mod description;
 mod engine;
 mod ownership;
@@ -13,5 +14,6 @@ mod queries;
 mod rpc;
 mod symbols;
 mod uri;
+mod versions;
 
 pub use engine::NativeEngine;

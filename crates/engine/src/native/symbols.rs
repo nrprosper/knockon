@@ -1,10 +1,9 @@
 use std::fs;
-use std::path::Path;
 
-use knockon_protocol::{OutlineSymbol, Symbol, SymbolKind};
+use knockon_protocol::{Symbol, SymbolKind};
 use serde_json::Value;
 
-use super::answers::{items, location, number};
+use super::answers::{items, location};
 
 /// The server never sends more than this, so a full answer may have left some out.
 pub const SERVER_LIMIT: usize = 256;
@@ -37,66 +36,8 @@ pub fn ranked(found: &Value, text: &str) -> Vec<Symbol> {
     symbols
 }
 
-pub fn outline(file: &Path, found: &Value) -> Vec<OutlineSymbol> {
-    let mut symbols = Vec::new();
-    add_to_outline(found, None, 0, &mut symbols);
-    let text = fs::read_to_string(file).unwrap_or_default();
-    let lines: Vec<_> = text.lines().collect();
-    for symbol in &mut symbols {
-        fix_kind(&mut symbol.kind, &lines, symbol.line);
-    }
-    symbols
-}
-
-fn add_to_outline(
-    found: &Value,
-    parent_line: Option<u32>,
-    depth: u32,
-    symbols: &mut Vec<OutlineSymbol>,
-) {
-    for item in items(found) {
-        let start = &item["selectionRange"]["start"];
-        let (Some(name), Some(line), Some(column)) = (
-            item["name"].as_str(),
-            number(&start["line"]),
-            number(&start["character"]),
-        ) else {
-            continue;
-        };
-        // What a decorator above a class contains isn't part of the class.
-        if parent_line.is_some_and(|parent| line < parent) {
-            continue;
-        }
-        let kind = kind(&item["kind"]);
-        // Tests are named after their description: `it('works') callback`.
-        let test = name.strip_suffix(" callback");
-        symbols.push(OutlineSymbol {
-            name: test.unwrap_or(name).to_owned(),
-            kind,
-            line: line + 1,
-            column: column + 1,
-            depth,
-        });
-        // Variables inside a function are details that would hide the structure.
-        let has_members = matches!(
-            kind,
-            SymbolKind::Class | SymbolKind::Interface | SymbolKind::Enum | SymbolKind::Module
-        );
-        if has_members {
-            add_to_outline(&item["children"], Some(line), depth + 1, symbols);
-        } else if test.is_some() {
-            let tests = items(&item["children"]).filter(|child| {
-                let name = child["name"].as_str();
-                name.is_some_and(|name| name.ends_with(" callback"))
-            });
-            let tests = Value::Array(tests.cloned().collect());
-            add_to_outline(&tests, Some(line), depth + 1, symbols);
-        }
-    }
-}
-
 // The server calls `type Name = …` a class.
-fn fix_kind(kind: &mut SymbolKind, lines: &[&str], line: u32) {
+pub fn fix_kind(kind: &mut SymbolKind, lines: &[&str], line: u32) {
     let text = lines.get(line as usize - 1).copied().unwrap_or_default();
     let is_word = |wanted| text.split_whitespace().any(|word| word == wanted);
     if *kind == SymbolKind::Class && is_word("type") && !is_word("class") {
@@ -147,7 +88,7 @@ fn is_test(symbol: &Symbol) -> bool {
 }
 
 // Numbers from the language server protocol.
-fn kind(found: &Value) -> SymbolKind {
+pub fn kind(found: &Value) -> SymbolKind {
     match found.as_u64() {
         Some(2..=4) => SymbolKind::Module,
         Some(5) => SymbolKind::Class,
