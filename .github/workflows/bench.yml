@@ -60,7 +60,7 @@ jobs:
             tools=target/release
             if [[ $source == base ]]; then tools=../base/target/release; fi
             if [[ ! -x $tools/knockon-bench ]]; then continue; fi
-            for run in "ui target/nest-sample" "git target/nest-sample" "run target/bench-repos/novu" "usages target/bench-repos/novu" "code target/bench-repos/novu" "problems target/bench-repos/novu" "impact target/bench-repos/novu" "nest target/bench-repos/novu" "refactor target/bench-repos/novu"; do
+            for run in "ui target/nest-sample" "git target/nest-sample" "run target/bench-repos/novu" "usages target/bench-repos/novu" "code target/bench-repos/novu" "problems target/bench-repos/novu" "impact target/bench-repos/novu" "nest target/bench-repos/novu" "refactor target/bench-repos/novu" "agents target/bench-repos/novu"; do
               read -r what project <<< "$run"
               echo "### $what, $source" >> "$GITHUB_STEP_SUMMARY"
               if "$tools/knockon-bench" "$what" "$project" --json "results/$what-$source.json" >> "$GITHUB_STEP_SUMMARY"; then
