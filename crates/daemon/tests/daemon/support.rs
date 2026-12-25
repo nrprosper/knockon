@@ -8,11 +8,12 @@ use std::time::Duration;
 use knockon_client::{Client, ClientEvent, LaunchDaemon};
 use knockon_daemon::{Exit, Options, serve};
 use knockon_engine::{
-    Cancel, CodeEngine, EngineError, FileChange, FoundSymbols, OnProblems, Position,
+    Cancel, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems, Position,
+    Version,
 };
 use knockon_protocol::{
-    Confirmation, Endpoint, IndexState, Location, OutlineSymbol, Problem, Response, ServerMessage,
-    Symbol, SymbolKind,
+    Confirmation, Endpoint, IndexState, Location, Problem, Response, ServerMessage, Symbol,
+    SymbolKind,
 };
 
 pub const WAIT: Duration = Duration::from_secs(5);
@@ -69,7 +70,24 @@ impl CodeEngine for FakeEngine {
         })
     }
 
-    fn outline(&self, _: &Path, _: &Cancel) -> Result<Vec<OutlineSymbol>, EngineError> {
+    fn declarations(&self, _: &Path, _: &Cancel) -> Result<Vec<Declaration>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    fn declarations_in(
+        &self,
+        texts: &[(&Path, &str)],
+        _: &Cancel,
+    ) -> Result<Vec<Vec<Declaration>>, EngineError> {
+        Ok(vec![Vec::new(); texts.len()])
+    }
+
+    fn problems_in(
+        &self,
+        _: &Version,
+        _: &[PathBuf],
+        _: &Cancel,
+    ) -> Result<Vec<Problem>, EngineError> {
         Ok(Vec::new())
     }
 

@@ -15,7 +15,8 @@ use knockon_daemon::{Exit, Options, serve};
 use knockon_engine::ChangeKind;
 use knockon_git::Repository;
 use knockon_protocol::{
-    ClientMessage, ErrorKind, FrameDecoder, ProtocolVersion, Query, Response, ServerMessage, encode,
+    ClientMessage, ErrorKind, FrameDecoder, ImpactPage, ImpactScope, ProtocolVersion, Query,
+    Response, ServerMessage, encode,
 };
 use support::{FakeEngine, Project, WAIT};
 
@@ -452,4 +453,38 @@ fn a_query_from_the_future_gets_an_answer() {
         assert!(read > 0, "the daemon hung up");
         decoder.push(&buffer[..read]);
     }
+}
+
+#[test]
+fn edits_are_compared_with_git() {
+    let project = Project::new();
+    project.serve(FakeEngine::default(), LONG);
+    let connection = project.connect();
+    connection.wait_until_ready();
+    let scope = ImpactScope::Uncommitted;
+    connection.client.send(ask(1, Query::Impact { scope }));
+    let Response::Failed(failure) = connection.response().1 else {
+        panic!("this folder has no history")
+    };
+    let message = failure.message;
+    assert!(message.contains("not a git repository"), "{message}");
+
+    let init = Command::new("git")
+        .args(["init", "--quiet"])
+        .arg(&project.root)
+        .status();
+    assert!(init.unwrap().success());
+    std::fs::write(project.root.join("a.ts"), "export const a: string = 1;\n").unwrap();
+    std::fs::write(project.root.join("notes.md"), "Hi\n").unwrap();
+    connection.client.send(ask(2, Query::Impact { scope }));
+    let mut pages = Vec::new();
+    while pages.last().is_none_or(|page: &ImpactPage| !page.last) {
+        let Response::Impact(page) = connection.response().1 else {
+            panic!("unexpected answer")
+        };
+        pages.push(page);
+    }
+    assert_eq!((pages[0].base.as_str(), pages[0].skipped), ("nothing", 1));
+    let problems: usize = pages.iter().map(|page| page.problems.len()).sum();
+    assert_eq!(problems, 1);
 }
