@@ -5,6 +5,7 @@ use std::{env, fs, process};
 use knockon_desktop::project::{Programs, Project};
 
 pub const SERVICE: &str = "src/modules/users/services/users.ts";
+pub const CONTROLLER: &str = "src/modules/users/controllers/users.ts";
 
 /// The sample app as a project of its own.
 pub struct Sandbox {
@@ -41,6 +42,17 @@ impl Sandbox {
         git.arg("-C").arg(self.project());
         git.args(["-c", "user.name=t", "-c", "user.email=t@localhost"]);
         run(git.args(arguments))
+    }
+
+    /// The folders that have an engine.
+    pub fn engines(&self) -> Vec<String> {
+        let engines = format!("knockon daemon {}", self.root.display());
+        let found = Command::new("pgrep")
+            .args(["--list-full", "--full", &engines])
+            .output();
+        let found = String::from_utf8(found.unwrap().stdout).unwrap();
+        let folders = found.lines().filter_map(|line| line.rsplit_once('/'));
+        folders.map(|(_, folder)| folder.to_owned()).collect()
     }
 
     pub fn service(&self) -> String {

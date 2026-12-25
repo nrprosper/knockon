@@ -20,6 +20,8 @@ pub struct Setup {
     pub agent: AcpAgentConfig,
     /// Where it works, as a real path.
     pub copy: PathBuf,
+    /// What that is a copy of. Both share one engine.
+    pub project: PathBuf,
     /// Gives the agent knockon's own answers about the code.
     pub knockon: PathBuf,
     /// The id of the mode to start in.
@@ -141,8 +143,12 @@ async fn start(
     let ourselves = Implementation::new("knockon", env!("CARGO_PKG_VERSION"));
     let hello = InitializeRequest::new(ProtocolVersion::V1).client_info(ourselves);
     let hello = connection.send_request(hello).block_task().await?;
-    let knockon = McpServerStdio::new("knockon", &setup.knockon)
-        .args(vec!["mcp".to_owned(), setup.copy.display().to_string()]);
+    let knockon = McpServerStdio::new("knockon", &setup.knockon).args(vec![
+        "mcp".to_owned(),
+        setup.copy.display().to_string(),
+        "--copy-of".to_owned(),
+        setup.project.display().to_string(),
+    ]);
     let request = NewSessionRequest::new(&setup.copy).mcp_servers(vec![McpServer::Stdio(knockon)]);
     let session = connection.send_request(request).block_task().await?;
     let modes = begin_in(&setup.mode, mode, &session, connection).await?;

@@ -33,14 +33,15 @@ impl Desk {
 
     fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (added, removed) = self.side().line_counts();
-        let agent = self.task.as_ref().map(|task| &task.side);
+        let agent = self.task().side();
+        let whose = Whose::Agent(self.task().id);
         h_flex()
             .h_9()
             .flex_none()
             .pr_2()
             .border_b_1()
             .border_color(cx.theme().border)
-            .children(agent.map(|side| self.tab(Whose::Agent, "Claude's changes", side, cx)))
+            .children(agent.map(|side| self.tab(whose, "Claude's changes", side, cx)))
             .child(self.tab(Whose::Yours, "Your changes", &self.yours, cx))
             .when(added + removed > 0, |bar| {
                 bar.child(
@@ -101,11 +102,12 @@ impl Desk {
 
     /// Take the work over or not.
     fn decision(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let task = self.task.as_ref().filter(|_| self.shown == Whose::Agent)?;
-        let side = &task.side;
-        if self.is_taken() {
+        let task = self.task();
+        let side = task.side().filter(|_| self.shown != Whose::Yours)?;
+        let is_busy = !task.is_idle() || self.is_writing;
+        if task.is_taken() {
             let undo = Button::new("undo").small().ghost().label("Undo");
-            let undo = undo.disabled(self.is_working);
+            let undo = undo.disabled(is_busy);
             return Some(
                 h_flex()
                     .gap_2()
@@ -122,28 +124,18 @@ impl Desk {
         if side.patch.files.is_empty() {
             return None;
         }
-        let is_busy = self.story.is_running() || self.is_working;
+        if !task.clashes.is_empty() {
+            return Some(self.clash(is_busy, cx));
+        }
         let accept = match (side.is_checked(), side.findings.broken) {
             (true, 0) => "Accept",
             (true, _) => "Accept anyway",
             (false, _) => "Accept unchecked",
         };
-        let discard = if self.is_sure {
-            "Really discard?"
-        } else {
-            "Discard"
-        };
         Some(
             h_flex()
                 .gap_2()
-                .child(
-                    Button::new("discard")
-                        .small()
-                        .ghost()
-                        .label(discard)
-                        .disabled(is_busy)
-                        .on_click(cx.listener(|desk, _, _, cx| desk.discard(cx))),
-                )
+                .child(self.discard_button(is_busy, cx))
                 .child(
                     Button::new("accept")
                         .small()
@@ -156,17 +148,48 @@ impl Desk {
         )
     }
 
-    /// The last work was taken over, and nothing was done since.
-    fn is_taken(&self) -> bool {
-        let task = self.task.as_ref();
-        task.is_some_and(|task| task.taken.is_some() && task.side.patch.files.is_empty())
+    fn discard_button(&self, is_busy: bool, cx: &mut Context<Self>) -> Button {
+        let label = if self.task().is_sure {
+            "Really discard?"
+        } else {
+            "Discard"
+        };
+        Button::new("discard")
+            .small()
+            .ghost()
+            .label(label)
+            .disabled(is_busy)
+            .on_click(cx.listener(|desk, _, window, cx| desk.discard(window, cx)))
+    }
+
+    /// The project went on, and the work no longer fits.
+    fn clash(&self, is_busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        let files = self.task().clashes.iter();
+        let files: Vec<_> = files.map(|file| file.display().to_string()).collect();
+        let hint = format!(
+            "Your project changed the same lines in {}",
+            files.join(", ")
+        );
+        h_flex()
+            .gap_2()
+            .child(self.discard_button(is_busy, cx))
+            .child(
+                Button::new("merge")
+                    .small()
+                    .primary()
+                    .label("Let Claude merge")
+                    .tooltip(hint)
+                    .disabled(is_busy)
+                    .on_click(cx.listener(|desk, _, _, cx| desk.merge(cx))),
+            )
+            .into_any_element()
     }
 
     fn no_changes(&self, cx: &mut Context<Self>) -> AnyElement {
         let text = match self.shown {
             Whose::Yours => "Nothing is changed since your last commit.",
-            Whose::Agent if self.is_taken() => "Everything is in your project now.",
-            Whose::Agent => "No file is changed yet.",
+            Whose::Agent(_) if self.task().is_taken() => "Everything is in your project now.",
+            Whose::Agent(_) => "No file is changed yet.",
         };
         v_flex()
             .size_full()

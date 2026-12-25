@@ -1,37 +1,35 @@
-use std::sync::Arc;
+use std::io;
 
 use gpui_kit::component::input::{InputEvent, TextareaState};
-use gpui_kit::component::message_scroller::MessageScrollerState;
 use gpui_kit::{
     AnyView, AppContext as _, Context, Entity, FocusHandle, Subscription, Task as Background,
     Window,
 };
-use knockon_git::Repository;
+use knockon_git::{Copy, Repository};
 
 use super::frame::Tool;
 use super::pane::Pane;
 use super::side::{Side, Whose};
-use super::task::{Task, make_copy};
-use crate::agent::{Modes, Order, Story};
-use crate::project::Project;
+use super::task::{Task, Work, make_copy};
+use crate::agent::{Modes, Order, State, Story};
+use crate::project::{Engine, Project};
 use crate::theme;
-use crate::watch::{Folder, lock};
+use crate::watch::{Engines, Folder};
 
 /// Everything in the window.
 pub struct Desk {
     pub(super) project: Project,
     pub(super) branch: String,
+    pub(super) engines: Engines,
     pub(super) yours: Side,
-    pub(super) task: Option<Task>,
+    /// Never empty. The one in the panel is at `current`.
+    pub(super) tasks: Vec<Task>,
+    pub(super) current: usize,
+    last_id: usize,
     pub(super) shown: Whose,
-    pub(super) story: Story,
-    pub(super) modes: Modes,
-    pub(super) scroller: Entity<MessageScrollerState>,
     pub(super) composer: Entity<TextareaState>,
-    /// The copy is being made, or a patch is being taken over.
-    pub(super) is_working: bool,
-    /// Discard was pressed once.
-    pub(super) is_sure: bool,
+    /// A patch is on its way into the project or out of it.
+    pub(super) is_writing: bool,
     /// Panels at the side that are closed.
     hidden: Vec<Tool>,
     /// Groups of findings that are folded, by their titles.
@@ -41,7 +39,7 @@ pub struct Desk {
     pub(super) story_pane: AnyView,
     pub(super) changes_pane: AnyView,
     pub(super) findings_pane: AnyView,
-    work: Option<Background<()>>,
+    _branch: Background<()>,
     _composer: Subscription,
     _quit: Subscription,
     _appearance: Subscription,
@@ -70,9 +68,13 @@ impl Desk {
         });
         composer.update(cx, |composer, cx| composer.focus(window, cx));
         let repository = Repository::new(project.root.clone());
-        let knockon = project.programs.knockon.clone();
+        let engines = Engines {
+            knockon: project.programs.knockon.clone(),
+            shared: Engine::default(),
+            own: Engine::default(),
+        };
         let folder = Folder::Project(repository.clone());
-        let work = cx.spawn(async move |desk, cx| {
+        let branch = cx.spawn(async move |desk, cx| {
             let status = cx
                 .background_spawn(async move { repository.status() })
                 .await;
@@ -87,22 +89,21 @@ impl Desk {
         Self {
             project,
             branch: String::new(),
-            yours: Side::new(Whose::Yours, folder, knockon, cx),
-            task: None,
+            yours: Side::new(Whose::Yours, folder, engines.clone(), cx),
+            engines,
+            tasks: vec![Task::new(0, Modes::default(), cx)],
+            current: 0,
+            last_id: 0,
             shown: Whose::Yours,
-            story: Story::default(),
-            modes: Modes::default(),
-            scroller: cx.new(|cx| MessageScrollerState::new(0, cx)),
             composer,
-            is_working: false,
-            is_sure: false,
+            is_writing: false,
             hidden: Vec::new(),
             folded: Vec::new(),
             focus: cx.focus_handle(),
             story_pane: Pane::view(Self::story_so_far, cx),
             changes_pane: Pane::view(Self::changes, cx),
             findings_pane: Pane::view(Self::findings, cx),
-            work: Some(work),
+            _branch: branch,
             _composer: listen,
             _quit: cx.on_app_quit(Self::leave),
             _appearance: appearance,
@@ -110,78 +111,217 @@ impl Desk {
     }
 
     pub fn story(&self) -> &Story {
-        &self.story
+        &self.task().story
     }
 
     fn leave(&mut self, _: &mut Context<Self>) -> impl Future<Output = ()> + use<> {
-        if let Some(task) = self.task.take() {
-            task.leave();
+        for work in self.tasks.drain(..).filter_map(|task| task.work) {
+            work.leave();
         }
         async {}
+    }
+
+    pub(super) fn task(&self) -> &Task {
+        &self.tasks[self.current]
+    }
+
+    pub(super) fn task_mut(&mut self) -> &mut Task {
+        &mut self.tasks[self.current]
+    }
+
+    pub(super) fn find_mut(&mut self, id: usize) -> Option<&mut Task> {
+        self.tasks.iter_mut().find(|task| task.id == id)
     }
 
     pub(super) fn side_mut(&mut self, whose: Whose) -> Option<&mut Side> {
         match whose {
             Whose::Yours => Some(&mut self.yours),
-            Whose::Agent => self.task.as_mut().map(|task| &mut task.side),
+            Whose::Agent(id) => Some(&mut self.find_mut(id)?.work.as_mut()?.side),
         }
     }
 
     pub(super) fn side(&self) -> &Side {
-        match (&self.task, self.shown) {
-            (Some(task), Whose::Agent) => &task.side,
-            _ => &self.yours,
+        match self.shown {
+            Whose::Yours => &self.yours,
+            Whose::Agent(_) => self.task().side().unwrap_or(&self.yours),
         }
     }
 
     pub(super) fn show(&mut self, whose: Whose, cx: &mut Context<Self>) {
-        if whose == Whose::Yours || self.task.is_some() {
+        if self.side_mut(whose).is_some() {
             self.shown = whose;
             cx.notify();
         }
     }
 
+    /// Goes to a task, with its edits and what was written to it but not sent.
+    pub(super) fn go_to(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if index >= self.tasks.len() {
+            return;
+        }
+        let draft = self.composer.read(cx).value().to_string();
+        self.task_mut().draft = draft;
+        self.task_mut().is_sure = false;
+        self.current = index;
+        self.show_current(window, cx);
+    }
+
+    fn show_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = std::mem::take(&mut self.task_mut().draft);
+        self.composer.update(cx, |composer, cx| {
+            composer.set_value(draft, window, cx);
+            composer.focus(window, cx);
+        });
+        self.reveal(Tool::Claude);
+        let id = self.task().id;
+        self.shown = match self.task().work {
+            Some(_) => Whose::Agent(id),
+            None => Whose::Yours,
+        };
+        cx.notify();
+    }
+
+    pub(super) fn go_round(&mut self, step: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let next = (self.current + step) % self.tasks.len();
+        self.go_to(next, window, cx);
+    }
+
+    /// Goes to the task that nobody has written to yet, or makes one.
+    pub(super) fn add_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut tasks = self.tasks.iter();
+        let unused = tasks.position(|task| task.story.entries.is_empty());
+        let index = unused.unwrap_or_else(|| {
+            let task = self.new_task(cx);
+            self.tasks.push(task);
+            self.tasks.len() - 1
+        });
+        self.go_to(index, window, cx);
+    }
+
+    /// It starts in the mode that was chosen last.
+    fn new_task(&mut self, cx: &mut Context<Self>) -> Task {
+        self.last_id += 1;
+        let modes = self.tasks.get(self.current).map(|task| task.modes.clone());
+        Task::new(self.last_id, modes.unwrap_or_default(), cx)
+    }
+
+    /// Takes a task away with its agent and its copy.
+    pub(super) fn remove(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.tasks.iter().position(|task| task.id == id) else {
+            return;
+        };
+        if !self.tasks[index].is_idle() {
+            return;
+        }
+        if self.tasks.len() == 1 {
+            let task = self.new_task(cx);
+            self.tasks.push(task);
+        }
+        let was_shown = index == self.current;
+        let task = self.tasks.remove(index);
+        if index < self.current || self.current == self.tasks.len() {
+            self.current -= 1;
+        }
+        if was_shown {
+            self.show_current(window, cx);
+        }
+        if let Some(work) = task.work {
+            // Its views are still being drawn from until this is over.
+            cx.defer(move |cx| {
+                cx.background_spawn(async move { work.throw_away()() })
+                    .detach()
+            });
+        }
+        cx.notify();
+    }
+
     pub(super) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value().trim().to_owned();
-        if text.is_empty() || self.story.is_running() || self.is_working {
+        if text.is_empty() || !self.task().is_idle() {
             return;
         }
         self.composer
             .update(cx, |composer, cx| composer.set_value("", window, cx));
-        let touched = self.story.say(text.clone());
-        self.redraw(Some(touched), cx);
-        self.is_sure = false;
-        if let Some(task) = &mut self.task {
-            task.taken = None;
-            task.order(Order::Say(text));
-            return;
+        let task = self.task_mut();
+        let id = task.id;
+        let touched = task.story.say(text.clone());
+        task.redraw(Some(touched), cx);
+        task.is_sure = false;
+        task.taken = None;
+        if task.work.is_some() {
+            self.catch_up(id, Some(text), cx);
+        } else {
+            self.begin(id, text, cx);
         }
-        self.is_working = true;
+    }
+
+    /// Makes the copy of a task and lets an agent start there.
+    fn begin(&mut self, id: usize, text: String, cx: &mut Context<Self>) {
         let project = self.project.clone();
-        self.work = Some(cx.spawn(async move |desk, cx| {
+        let Some(task) = self.find_mut(id) else {
+            return;
+        };
+        task.is_working = true;
+        task.running = Some(cx.spawn(async move |desk, cx| {
             let copy = cx
                 .background_spawn(async move { make_copy(&project) })
                 .await;
             let _ = desk.update(cx, |desk, cx| {
-                desk.is_working = false;
-                match copy {
-                    Ok(copy) => {
-                        #[cfg(feature = "measure")]
-                        crate::measure::moment("copied");
-                        let mode = desk.modes.current.clone();
-                        let task = Task::start(copy, &desk.project, mode, cx);
-                        task.order(Order::Say(text));
-                        desk.task = Some(task);
-                        desk.show(Whose::Agent, cx);
-                    }
-                    Err(error) => {
-                        desk.story.state = Default::default();
-                        let touched = desk.story.note(format!("No copy was made: {error}"));
-                        desk.redraw(Some(touched), cx);
-                    }
-                }
+                #[cfg(feature = "measure")]
+                crate::measure::moment("copied");
+                desk.start_work(id, copy, text, cx);
             });
         }));
+    }
+
+    fn start_work(
+        &mut self,
+        id: usize,
+        copy: io::Result<Copy>,
+        text: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mode) = self.find_mut(id).map(|task| {
+            task.is_working = false;
+            task.modes.current.clone()
+        }) else {
+            return;
+        };
+        let work = copy.map(|copy| Work::start(id, copy, self, mode, cx));
+        let is_shown = self.task().id == id;
+        let Some(task) = self.find_mut(id) else {
+            return;
+        };
+        match work {
+            Ok(work) => {
+                task.work = Some(work);
+                task.order(Order::Say(text));
+                if is_shown {
+                    self.show(Whose::Agent(id), cx);
+                }
+            }
+            Err(error) => {
+                task.story.state = State::Idle;
+                task.note(format!("No copy was made: {error}"), cx);
+            }
+        }
+    }
+
+    /// Hands a message to the agent of a task, or to a new one when that is gone.
+    pub(super) fn say(&mut self, id: usize, text: String, cx: &mut Context<Self>) {
+        let project = self.project.clone();
+        let Some(task) = self.find_mut(id) else {
+            return;
+        };
+        let mode = task.modes.current.clone();
+        let Some(work) = &mut task.work else {
+            return;
+        };
+        if work.is_over() {
+            work.hire_again(id, &project, mode, cx);
+            task.note("This is another agent, which only knows the files", cx);
+        }
+        task.order(Order::Say(text));
     }
 
     pub(super) fn is_open(&self, tool: Tool) -> bool {
@@ -208,112 +348,30 @@ impl Desk {
         self.hidden.retain(|hidden| *hidden != tool);
     }
 
-    /// Before the first task there is no agent yet, and it starts in the chosen mode.
+    /// Before the first message there is no agent yet, and it starts in the chosen mode.
     pub(super) fn switch(&mut self, mode: &str, cx: &mut Context<Self>) {
-        match &self.task {
-            Some(task) => task.order(Order::Switch(mode.to_owned())),
-            None if !self.is_working => self.modes.current = mode.to_owned(),
-            None => {}
+        let task = self.task_mut();
+        let is_there = task.work.as_ref().is_some_and(|work| !work.is_over());
+        if is_there {
+            task.order(Order::Switch(mode.to_owned()));
+        } else if !task.is_working {
+            task.modes.current = mode.to_owned();
         }
         cx.notify();
     }
 
     pub(super) fn switch_to_next(&mut self, cx: &mut Context<Self>) {
-        if let Some(mode) = self.modes.next().map(str::to_owned) {
+        if let Some(mode) = self.task().modes.next().map(str::to_owned) {
             self.switch(&mode, cx);
         }
     }
 
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
-        if let Some(task) = &mut self.task
-            && self.story.is_running()
-        {
+        let task = self.task_mut();
+        if task.work.is_some() && task.story.is_running() {
             task.permissions.clear();
             task.order(Order::Stop);
             cx.notify();
-        }
-    }
-
-    /// Writes what is on the screen into the project, and nothing else.
-    pub(super) fn accept(&mut self, cx: &mut Context<Self>) {
-        let Some(task) = &self.task else {
-            return;
-        };
-        let patch = task.side.patch.bytes.clone();
-        if patch.is_empty() || self.story.is_running() || self.is_working {
-            return;
-        }
-        let (copy, project) = (task.copy(), Repository::new(self.project.root.clone()));
-        let taken = patch.clone();
-        self.change_project(Some(taken), cx, move || {
-            let mut copy = lock(&copy);
-            if copy.patch().map_err(|error| error.to_string())? != **patch {
-                return Err("the copy has changed, so look at it again first".to_owned());
-            }
-            project
-                .take_over(&patch)
-                .and_then(|()| copy.settle())
-                .map_err(|error| error.to_string())
-        });
-    }
-
-    pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
-        let Some(task) = &self.task else {
-            return;
-        };
-        let Some(patch) = task.taken.clone() else {
-            return;
-        };
-        let (copy, project) = (task.copy(), Repository::new(self.project.root.clone()));
-        self.change_project(None, cx, move || {
-            project
-                .take_back(&patch)
-                .and_then(|()| lock(&copy).unsettle())
-                .map_err(|error| error.to_string())
-        });
-    }
-
-    fn change_project(
-        &mut self,
-        taken: Option<Arc<Vec<u8>>>,
-        cx: &mut Context<Self>,
-        change: impl FnOnce() -> Result<(), String> + Send + 'static,
-    ) {
-        self.is_working = true;
-        cx.notify();
-        self.work = Some(cx.spawn(async move |desk, cx| {
-            let result = cx.background_spawn(async move { change() }).await;
-            let _ = desk.update(cx, |desk, cx| {
-                desk.is_working = false;
-                match result {
-                    Ok(()) => {
-                        if let Some(task) = &mut desk.task {
-                            task.taken = taken;
-                        }
-                        cx.notify();
-                    }
-                    Err(reason) => {
-                        let touched = desk.story.note(format!("Nothing was written: {reason}"));
-                        desk.redraw(Some(touched), cx);
-                    }
-                }
-            });
-        }));
-    }
-
-    /// Asks once more, because the work of the agent is gone after this.
-    pub(super) fn discard(&mut self, cx: &mut Context<Self>) {
-        cx.notify();
-        if !std::mem::replace(&mut self.is_sure, true) {
-            return;
-        }
-        self.is_sure = false;
-        self.shown = Whose::Yours;
-        self.story = Story::default();
-        self.scroller
-            .update(cx, |scroller, cx| scroller.reset(0, cx));
-        if let Some(task) = self.task.take() {
-            cx.defer(|_| task.throw_away());
         }
     }
 }
