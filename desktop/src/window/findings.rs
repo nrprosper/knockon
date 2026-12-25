@@ -195,12 +195,7 @@ impl Desk {
                         )
                     }),
             )
-            .on_click(cx.listener(move |desk, _, _, cx| {
-                if let Some(side) = desk.side_mut(desk.shown) {
-                    side.open(&target, cx);
-                }
-                cx.notify();
-            }))
+            .on_click(cx.listener(move |desk, _, window, cx| desk.open_row(&target, window, cx)))
             .into_any_element()
     }
 }

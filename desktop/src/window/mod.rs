@@ -1,6 +1,7 @@
 mod changes;
 mod conversation;
 mod desk;
+mod edit;
 mod findings;
 mod frame;
 mod pane;
@@ -25,7 +26,11 @@ actions!(
         ShowAgent,
         ShowYours,
         ToggleClaude,
-        ToggleFindings
+        ToggleFindings,
+        EditFile,
+        SaveFile,
+        LeaveFile,
+        OpenOutside
     ]
 );
 
@@ -43,6 +48,10 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("escape", StopAgent, Some("Desk")),
         KeyBinding::new("alt-1", ToggleClaude, Some("Desk")),
         KeyBinding::new("alt-2", ToggleFindings, Some("Desk")),
+        KeyBinding::new("f4", EditFile, Some("Desk")),
+        KeyBinding::new("shift-f4", OpenOutside, Some("Desk")),
+        KeyBinding::new("ctrl-s", SaveFile, Some("OpenFile")),
+        KeyBinding::new("escape", LeaveFile, Some("OpenFile")),
         KeyBinding::new("ctrl-1", ShowAgent, Some("Desk")),
         KeyBinding::new("ctrl-2", ShowYours, Some("Desk")),
     ]);

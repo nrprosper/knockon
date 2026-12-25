@@ -7,6 +7,7 @@ use std::{env, io, thread};
 use knockon_ask::Connection;
 use knockon_client::{runtime_directory, state_directory};
 use knockon_protocol::Endpoint;
+use knockon_run::Editor;
 
 /// The project in the window, and the programs that help with it.
 #[derive(Clone, Debug)]
@@ -24,6 +25,8 @@ pub struct Programs {
     pub agent: PathBuf,
     /// The Claude Code that the agent's adapter starts.
     pub claude: Option<PathBuf>,
+    /// The user's own editor, if one with a window is there.
+    pub editor: Option<Editor>,
 }
 
 impl Project {
@@ -73,6 +76,7 @@ impl Programs {
             knockon: needed("KNOCKON_PROGRAM", "knockon")?,
             agent: needed("KNOCKON_AGENT", "claude-agent-acp")?,
             claude: find("CLAUDE_CODE_EXECUTABLE", "claude"),
+            editor: Editor::with_window(),
         })
     }
 }

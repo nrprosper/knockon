@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use gpui_kit::base::async_util::unbounded;
 use gpui_kit::component::diff::{DiffAnnotation, DiffFile, DiffLinePosition, DiffSide, DiffState};
-use gpui_kit::{AppContext as _, Context, Entity, Task};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Entity, Task};
 
 use super::Desk;
+use super::edit::Edit;
 use crate::findings::{Findings, Row};
 use crate::watch::{Engines, Folder, News, Patch, Watch};
 
@@ -29,6 +30,8 @@ pub struct Side {
     pub progress: Progress,
     /// A file that isn't edited, opened at one line.
     pub source: Option<Source>,
+    /// A file that is being edited, in front of everything else.
+    pub edit: Option<Edit>,
     engines: Engines,
     watch: Watch,
     _news: Task<()>,
@@ -48,12 +51,19 @@ pub enum Progress {
 }
 
 impl Side {
-    pub fn new(whose: Whose, folder: Folder, engines: Engines, cx: &mut Context<Desk>) -> Self {
+    pub fn new(
+        whose: Whose,
+        folder: Folder,
+        engines: Engines,
+        window: AnyWindowHandle,
+        cx: &mut Context<Desk>,
+    ) -> Self {
         let (sender, news) = unbounded();
         let root = folder.root();
         let watch = Watch::start(folder, engines.clone(), sender);
         let listen = cx.spawn(async move |desk, cx| {
             while let Ok(news) = news.recv().await {
+                let has_edits = matches!(news, News::Changed(_));
                 let heard = desk.update(cx, |desk, cx| {
                     if let Some(side) = desk.side_mut(whose) {
                         side.hear(news, cx);
@@ -62,6 +72,11 @@ impl Side {
                 });
                 if heard.is_err() {
                     return;
+                }
+                if has_edits {
+                    let _ = window.update(cx, |_, window, cx| {
+                        desk.update(cx, |desk, cx| desk.refresh(whose, window, cx))
+                    });
                 }
             }
         });
@@ -74,6 +89,7 @@ impl Side {
             findings: Findings::default(),
             progress: Progress::Reading(0, 0),
             source: None,
+            edit: None,
             engines,
             watch,
             _news: listen,
@@ -91,6 +107,20 @@ impl Side {
 
     pub fn look_afresh(&self) {
         self.watch.look_afresh();
+    }
+
+    pub fn is_unsaved(&self) -> bool {
+        self.edit.as_ref().is_some_and(|edit| edit.is_unsaved)
+    }
+
+    /// The first line on the screen that is still in a file.
+    pub fn top_place(&self, cx: &Context<Desk>) -> Option<(String, usize)> {
+        let top = self.diff.read(cx).top_visible_line(DiffSide::Modified);
+        let top = top.map(|top| (top.path().to_string(), top.line()));
+        top.or_else(|| {
+            let mut files = self.patch.files.iter();
+            Some((files.find_map(DiffFile::modified_path)?.to_string(), 1))
+        })
     }
 
     pub fn is_checked(&self) -> bool {
@@ -121,6 +151,9 @@ impl Side {
             }
             News::Checked(checked) => {
                 self.findings = Findings::new(&checked.impact, &self.root);
+                if let Some(edit) = &self.edit {
+                    edit.mark(self.findings.errors(), cx);
+                }
                 // A long check can end after the next edit, and then another one follows.
                 if Arc::ptr_eq(&checked.patch, &self.patch.bytes) {
                     self.progress = Progress::Done(checked.took);

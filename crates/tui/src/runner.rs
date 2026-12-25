@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use knockon_client::{Client, ClientEvent};
 use knockon_git::Repository;
-use knockon_run::{Program, Size, Terminal, TerminalEvent};
+use knockon_run::{Editor, Program, Size, Terminal, TerminalEvent, missing_editor};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
     DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
@@ -18,7 +18,6 @@ use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 
 use crate::app::{App, Message};
-use crate::editor::{Editor, missing_editor};
 use crate::effect::Effect;
 use crate::event::{AppEvent, ProgramEvent};
 use crate::input::{Keyboard, is_terminal_gone};

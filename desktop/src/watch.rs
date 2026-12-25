@@ -43,6 +43,21 @@ pub struct Patch {
     pub files: Vec<DiffFile>,
 }
 
+impl Patch {
+    /// The first line of a file that is different now, or its start.
+    pub fn first_change(&self, file: &str) -> usize {
+        let text = String::from_utf8_lossy(&self.bytes);
+        let mut lines = text.lines();
+        let header = format!("+++ b/{file}");
+        let line = lines.find(|line| line.trim_end() == header);
+        let hunk = line.and_then(|_| lines.next());
+        let start = hunk.and_then(|hunk| hunk.split_once('+')?.1.split([',', ' ']).next());
+        let start = start.and_then(|start| start.parse::<usize>().ok());
+        let same = lines.take_while(|line| line.starts_with(' ')).count();
+        start.map_or(1, |start| (start + same).max(1))
+    }
+}
+
 pub struct Checked {
     /// The edits that were checked. Others may have come since.
     pub patch: Arc<Vec<u8>>,
@@ -318,5 +333,23 @@ impl Checker {
             Err(error) => return Err(error),
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_first_change_of_each_file() {
+        let patch = "--- a/a.ts\n+++ b/a.ts\n@@ -12,4 +12,4 @@ class A {\n one\n two\n-three\n+3\n four\n\
+                     --- /dev/null\n+++ b/new file.ts\t\n@@ -0,0 +1,2 @@\n+one\n+two\n";
+        let patch = Patch {
+            bytes: Arc::new(patch.as_bytes().to_vec()),
+            files: Vec::new(),
+        };
+        assert_eq!(patch.first_change("a.ts"), 14);
+        assert_eq!(patch.first_change("new file.ts"), 1);
+        assert_eq!(patch.first_change("other.ts"), 1);
     }
 }

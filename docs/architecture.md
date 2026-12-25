@@ -12,7 +12,7 @@ The interface holds no code intelligence. It asks Git directly, so Git keeps wor
 
 ## Crates
 
-`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `ask` uses `client` too, and `cli` and `mcp` are built on `ask`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon. `refactor` plans edits with `engine` and `git`, and is the only crate that edits project files itself. `run` depends on none of them. `tui` uses `git` and `run` directly. Only the `knockon` binary knows them all. A test enforces this. The desktop app in `desktop/` is a workspace of its own, next to the terminal version. It uses `ask`, `client`, `git` and `protocol`.
+`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `ask` uses `client` too, and `cli` and `mcp` are built on `ask`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon. `refactor` plans edits with `engine` and `git`, and is the only crate that edits project files itself. `run` depends on none of them. `tui` uses `git` and `run` directly. Only the `knockon` binary knows them all. A test enforces this. The desktop app in `desktop/` is a workspace of its own, next to the terminal version. It uses `ask`, `client`, `git`, `protocol` and `run`.
 
 ## Protocol
 

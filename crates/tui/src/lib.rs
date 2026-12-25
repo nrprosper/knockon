@@ -3,7 +3,6 @@
 mod app;
 mod code;
 mod dialogs;
-mod editor;
 mod effect;
 mod event;
 mod fuzzy;

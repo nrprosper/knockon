@@ -1,8 +1,10 @@
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs, process};
 
 use knockon_desktop::project::{Programs, Project};
+use knockon_run::Editor;
 
 pub const SERVICE: &str = "src/modules/users/services/users.ts";
 pub const CONTROLLER: &str = "src/modules/users/controllers/users.ts";
@@ -55,6 +57,20 @@ impl Sandbox {
         folders.map(|(_, folder)| folder.to_owned()).collect()
     }
 
+    /// Writes down how it was started, and is named like one that is known.
+    fn editor(&self) -> PathBuf {
+        let editor = self.root.join("webstorm");
+        let script = "#!/bin/sh\nprintf '%s ' \"$@\" > \"$0.started\"\n";
+        fs::write(&editor, script).unwrap();
+        fs::set_permissions(&editor, fs::Permissions::from_mode(0o755)).unwrap();
+        editor
+    }
+
+    pub fn started_editor(&self) -> Option<String> {
+        let started = fs::read_to_string(self.root.join("webstorm.started")).ok()?;
+        (!started.is_empty()).then_some(started)
+    }
+
     pub fn service(&self) -> String {
         fs::read_to_string(self.project().join(SERVICE)).unwrap()
     }
@@ -70,6 +86,7 @@ impl Sandbox {
                 knockon: knockon.canonicalize().unwrap(),
                 agent: manifest.join("tests/support/agent.sh"),
                 claude: None,
+                editor: Editor::parse(&self.editor().to_string_lossy()),
             },
         }
     }

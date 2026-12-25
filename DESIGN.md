@@ -49,5 +49,6 @@ One phase at a time. Each ends with tests, benchmarks and a review.
 | 6. Run | Scripts, tests, terminal panes |
 | 7. Agents | CLI and MCP server |
 | 8. Side by side | Several agents in the desktop app, each in a copy, sharing one engine |
+| 9. Small edits | Edit a file in the desktop app, or open it in your own editor |
 
 How the parts fit together: [docs/architecture.md](docs/architecture.md). Why they are that way: [docs/decisions.md](docs/decisions.md).

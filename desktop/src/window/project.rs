@@ -33,7 +33,7 @@ impl Desk {
             return;
         };
         let shown = side.patch.bytes.clone();
-        if shown.is_empty() {
+        if shown.is_empty() || self.task().is_unsaved() && !self.put_away(cx) {
             return;
         }
         self.change_project(cx, move |copy, project| {

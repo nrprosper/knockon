@@ -132,8 +132,12 @@ impl Task {
 
     /// Nothing would be lost without it.
     pub fn is_empty(&self) -> bool {
-        let is_empty = |side: &Side| side.patch.files.is_empty();
+        let is_empty = |side: &Side| side.patch.files.is_empty() && !side.is_unsaved();
         self.is_idle() && self.side().is_none_or(is_empty)
+    }
+
+    pub fn is_unsaved(&self) -> bool {
+        self.side().is_some_and(Side::is_unsaved)
     }
 
     pub fn side(&self) -> Option<&Side> {
@@ -223,7 +227,7 @@ impl Work {
             ..desk.engines.clone()
         };
         let folder = Folder::Copy(copy.clone());
-        let side = Side::new(Whose::Agent(id), folder, engines, cx);
+        let side = Side::new(Whose::Agent(id), folder, engines, desk.window, cx);
         let (orders, agent, listen) = hire(id, side.root.clone(), &desk.project, mode, cx);
         Self {
             side,
