@@ -132,6 +132,7 @@ impl Repository {
     fn base_of(&self, scope: Scope) -> Result<(String, String), GitError> {
         let head = self.resolve("HEAD^{commit}");
         let Some(head) = head else {
+            self.read(&mut self.git(["rev-parse", "--git-dir"]))?;
             // Before the first commit, everything is new.
             let nothing =
                 self.write(&mut self.git(["hash-object", "-t", "tree", "--stdin"]), b"")?;
