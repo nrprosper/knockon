@@ -4,6 +4,7 @@ mod answers;
 mod compiler;
 mod config;
 mod confirm;
+mod description;
 mod engine;
 mod ownership;
 mod problems;

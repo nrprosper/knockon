@@ -51,6 +51,15 @@ fn describes_a_symbol_with_its_type() {
         "(method) PaymentGateway.charge(email: string, amount: number): Receipt"
     );
 
+    let decorator = Position {
+        file: root().join("src/modules/users/services/users.ts"),
+        line: 1,
+        column: 10,
+    };
+    let text = engine.describe(&decorator, &Cancel::default()).unwrap();
+    let start = "(alias) function Injectable(options?: InjectableOptions): ClassDecorator\n\nDecorator that marks a class as a provider.";
+    assert!(text.unwrap().starts_with(start));
+
     let blank = Position {
         line: 6,
         column: 1,

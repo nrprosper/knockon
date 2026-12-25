@@ -5,7 +5,7 @@ use knockon_protocol::{Confirmation, Location, OutlineSymbol, Problem};
 use serde_json::{Value, json};
 
 use super::engine::{NativeEngine, count};
-use super::{answers, problems, symbols, uri};
+use super::{answers, description, problems, symbols, uri};
 use crate::{
     Cancel, ChangeKind, CodeEngine, EngineError, FileChange, FoundSymbols, OnProblems, Position,
 };
@@ -54,8 +54,9 @@ impl CodeEngine for NativeEngine {
         let found = self
             .server
             .request("textDocument/hover", &place(position)?, cancel)?;
-        let text = found["contents"]["value"].as_str().map(str::trim);
-        Ok(text.filter(|text| !text.is_empty()).map(str::to_owned))
+        Ok(found["contents"]["value"]
+            .as_str()
+            .and_then(description::plain))
     }
 
     fn symbols(&self, text: &str, cancel: &Cancel) -> Result<FoundSymbols, EngineError> {

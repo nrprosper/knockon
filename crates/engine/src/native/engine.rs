@@ -281,7 +281,7 @@ fn initialize(server: &Rpc, root: &Path) -> Result<(), EngineError> {
                 "references": {},
                 "definition": {},
                 "implementation": {},
-                "hover": { "contentFormat": ["plaintext"] },
+                "hover": { "contentFormat": ["markdown"] },
                 "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
                 "diagnostic": {},
             },
