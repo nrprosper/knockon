@@ -3,7 +3,7 @@ use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::thread;
+use std::{env, thread};
 
 use crate::GitError;
 
@@ -61,6 +61,10 @@ impl Repository {
         for name in INHERITED {
             command.env_remove(name);
         }
+        // Otherwise Git guesses an address from the name of the computer, and may ask the network.
+        if env::var_os("EMAIL").is_none() {
+            command.args(["-c", "user.useConfigOnly=true"]);
+        }
         command
     }
 
@@ -73,6 +77,10 @@ impl Repository {
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("LC_ALL", "C.UTF-8");
+        // Switching a branch notes who did it, and must work without an address.
+        if env::var_os("EMAIL").is_none() {
+            command.env("EMAIL", "unknown");
+        }
         command
     }
 
