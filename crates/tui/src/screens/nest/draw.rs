@@ -33,7 +33,7 @@ impl Nest {
             let text = self.empty_reason(is_loading);
             return note(frame, padded(body), &text, theme);
         }
-        let [side, main] = halves(body, 55, self.focus);
+        let [side, main] = halves(body, 45, self.focus);
         fill(frame, side, theme.side);
         if side.width > 0 {
             let look = ListLook::new(theme, self.focus == Focus::List);
@@ -172,12 +172,15 @@ fn draw_row<'a>(shown: &Row, root: &Path, width: u16, theme: &Theme) -> Line<'a>
             if *is_bad {
                 text = text.style(theme.bad);
             }
-            let note = Span::styled(format!("  {note}"), theme.faint);
+            let mut left = vec![text];
+            if !note.is_empty() {
+                left.push(Span::styled(format!("  {note}"), theme.faint));
+            }
             let place = location.as_ref().map(|location| {
                 let name = short_name(root, &location.file);
                 Span::styled(format!("{name}:{} ", location.line), theme.muted)
             });
-            row(vec![text, note], place.into_iter().collect(), width)
+            row(left, place.into_iter().collect(), width)
         }
     }
 }
