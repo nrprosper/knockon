@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::thread::{self, ScopedJoinHandle};
 
 use knockon_engine::{Cancel, CodeEngine, EngineError, Position, Role};
 use knockon_protocol::{AffectedTest, Location};
@@ -10,6 +12,9 @@ use crate::source::Source;
 
 /// How many symbols are followed in one analysis. A change to a base class can reach thousands.
 const LIMIT: u32 = 600;
+
+/// How many symbols are asked about at the same time.
+const TOGETHER: usize = 6;
 
 /// Lines that depend on a change, and over how many steps.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +57,8 @@ pub struct Explorer<'a> {
     cancel: &'a Cancel,
     sources: HashMap<PathBuf, Rc<Source>>,
     usages: HashMap<Location, Rc<Vec<Location>>>,
+    /// Answers that came early. They count as asked when their turn comes.
+    early: HashMap<Location, Vec<Location>>,
     left: u32,
 }
 
@@ -62,6 +69,7 @@ impl<'a> Explorer<'a> {
             cancel,
             sources: HashMap::new(),
             usages: HashMap::new(),
+            early: HashMap::new(),
             left: LIMIT,
         }
     }
@@ -115,7 +123,35 @@ impl<'a> Explorer<'a> {
     /// Follows a walk to its end, the closest symbols first.
     pub fn finish(&mut self, walk: &mut Walk) -> Result<(), EngineError> {
         while !walk.waiting.is_empty() && self.left > 0 {
+            self.look_ahead(walk)?;
             self.take_step(walk)?;
+        }
+        Ok(())
+    }
+
+    /// Asks for the usages of the next few symbols at once, when the next one isn't known yet.
+    fn look_ahead(&mut self, walk: &Walk) -> Result<(), EngineError> {
+        let is_known =
+            |symbol: &Location| self.usages.contains_key(symbol) || self.early.contains_key(symbol);
+        let mut waiting = walk.waiting.iter().map(|(symbol, _)| symbol);
+        if waiting.next().is_none_or(is_known) {
+            return Ok(());
+        }
+        let next = walk.waiting.iter().map(|(symbol, _)| symbol);
+        let next = next.filter(|symbol| !is_known(symbol));
+        let next: Vec<_> = next.take(TOGETHER.min(self.left as usize)).collect();
+        let (engine, cancel) = (self.engine, self.cancel);
+        let found: Vec<_> = thread::scope(|scope| {
+            let asked = next.iter().map(|symbol| {
+                let position = position(symbol);
+                scope.spawn(move || engine.usages(&position, cancel))
+            });
+            let asked: Vec<_> = asked.collect();
+            asked.into_iter().map(ScopedJoinHandle::join).collect()
+        });
+        for (symbol, found) in next.into_iter().zip(found) {
+            let found = found.unwrap_or_else(|panic| resume_unwind(panic))?;
+            self.early.insert(symbol.clone(), found);
         }
         Ok(())
     }
@@ -183,12 +219,11 @@ impl<'a> Explorer<'a> {
             return Ok(Rc::clone(known));
         }
         self.left = self.left.saturating_sub(1);
-        let position = Position {
-            file: symbol.file.clone(),
-            line: symbol.line,
-            column: symbol.column,
+        let found = match self.early.remove(symbol) {
+            Some(found) => found,
+            None => self.engine.usages(&position(symbol), self.cancel)?,
         };
-        let found = Rc::new(self.engine.usages(&position, self.cancel)?);
+        let found = Rc::new(found);
         self.usages.insert(symbol.clone(), Rc::clone(&found));
         Ok(found)
     }
@@ -221,6 +256,14 @@ fn next_symbol(source: &Source, mut around: Option<usize>, file: &Path) -> Optio
             });
         }
         around = source.parent(index);
+    }
+}
+
+fn position(location: &Location) -> Position {
+    Position {
+        file: location.file.clone(),
+        line: location.line,
+        column: location.column,
     }
 }
 
