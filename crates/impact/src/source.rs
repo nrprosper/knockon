@@ -37,6 +37,14 @@ impl Source {
             .map_or("", |range| &self.text[range.clone()])
     }
 
+    pub fn line_count(&self) -> u32 {
+        u32::try_from(self.lines.len()).unwrap_or(u32::MAX)
+    }
+
+    pub fn imports(&self) -> &[Range<u32>] {
+        &self.imports
+    }
+
     /// Imports, and exports that only pass on what another file declares.
     pub fn is_import(&self, line: u32) -> bool {
         self.imports.iter().any(|lines| lines.contains(&line))
@@ -45,7 +53,7 @@ impl Source {
     fn find_imports(&self) -> Vec<Range<u32>> {
         let mut found = Vec::new();
         let mut open = None;
-        for number in 1..=u32::try_from(self.lines.len()).unwrap_or(u32::MAX) {
+        for number in 1..=self.line_count() {
             let line = self.line(number).trim();
             let starts = (line.starts_with("import") && !line.starts_with("import("))
                 || line.starts_with("export {")

@@ -1,9 +1,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use knockon_git::{Edits, GitError, Repository};
+use knockon_git::{Edit, Edits, GitError, Repository};
 
 use crate::changes::EditedFile;
+use crate::imports::{last_part, renews_a_name};
 use crate::packages::package_of;
 use crate::source::Source;
 
@@ -14,17 +15,24 @@ pub fn is_code(file: &Path) -> bool {
     extension.is_some_and(|extension| CODE.contains(&extension))
 }
 
-/// Files that import one that was moved, deleted or only passes on what others declare.
+/// Files that import one that was moved, deleted, or gets some of its names from elsewhere.
 pub fn importers(
     repository: &Repository,
     edits: &Edits,
     files: &[EditedFile],
 ) -> Result<Vec<PathBuf>, GitError> {
+    let has_moved = |edit: &Edit| {
+        let mut old_path = edit.old_path.iter();
+        old_path.any(|path| *path != edit.path || edit.new.is_none())
+    };
+    let moved = edits.files.iter().filter(|edit| has_moved(edit));
+    let moved = moved.filter_map(|edit| edit.old_path.as_ref()?.to_str());
+    let moved: BTreeSet<_> = moved.map(last_part).collect();
     let mut imports = Vec::new();
     for (edit, file) in edits.files.iter().zip(files) {
-        let old_path = edit.old_path.as_deref();
-        let has_moved = old_path.is_some_and(|path| path != edit.path || edit.new.is_none());
-        if let Some(path) = old_path.filter(|_| has_moved || passes_on_others(file)) {
+        let reaches_others =
+            has_moved(edit) || passes_on_others(file) || renews_a_name(file, &moved);
+        if let Some(path) = edit.old_path.as_deref().filter(|_| reaches_others) {
             imports.extend(ways_to_import(repository.root(), path));
         }
     }

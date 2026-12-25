@@ -281,3 +281,43 @@ fn a_cancelled_analysis_stops_without_a_last_page() {
     assert!(pages.iter().all(|page| !page.last));
     assert_ne!(project.impact().breaks, NOTHING, "the next one still works");
 }
+
+#[test]
+fn another_type_with_the_same_name_is_a_change() {
+    let files = [
+        ("a.ts", "export interface User {\n  id: number;\n}\n"),
+        ("b.ts", "export interface User {\n  name: string;\n}\n"),
+        (
+            "load.ts",
+            "import { User } from './a';\n\nexport function load(): User {\n  return null!;\n}\n",
+        ),
+        (
+            "use.ts",
+            "import { load } from './load';\n\nexport const id = load().id;\n",
+        ),
+    ];
+    let project = Project::with("same-name", &files);
+    project.replace(
+        "load.ts",
+        "import { User } from './a';\n\nexport function load(): User {",
+        "import { User } from './b';\n\nexport function load(): User {\n  // From b now",
+    );
+    assert_eq!(project.impact().breaks, ["use.ts:3"]);
+
+    // Without an edited import, only the types themselves can tell.
+    let files = [
+        ("a.ts", "export interface User {\n  id: number;\n}\n"),
+        ("b.ts", "export interface User {\n  name: string;\n}\n"),
+        (
+            "load.ts",
+            "import * as a from './a';\nimport * as b from './b';\n\nexport const load = (): a.User => null!;\nexport type B = b.User;\n",
+        ),
+        (
+            "use.ts",
+            "import { load } from './load';\n\nexport const id = load().id;\n",
+        ),
+    ];
+    let project = Project::with("same-name-in-modules", &files);
+    project.replace("load.ts", "(): a.User", "(): b.User");
+    assert_eq!(project.impact().breaks, ["use.ts:3"]);
+}

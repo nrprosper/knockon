@@ -11,8 +11,8 @@ use super::engine::NativeEngine;
 use super::syntax::{Offsets, Tree};
 use crate::{Cancel, EngineError, Position, Version};
 
-/// `NoTruncation`, because two long types can differ at the end.
-const WHOLE_TYPE: u32 = 1;
+/// `NoTruncation` and `UseFullyQualifiedType`, because two types can differ only at the end or in their file.
+const WHOLE_TYPE: u32 = 1 | 64;
 
 impl NativeEngine {
     pub(super) fn check_version(
