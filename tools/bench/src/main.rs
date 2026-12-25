@@ -2,6 +2,7 @@
 
 mod code;
 mod connection;
+mod disk;
 mod fake_daemon;
 mod git;
 mod impact;

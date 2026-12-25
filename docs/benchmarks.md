@@ -18,6 +18,15 @@ A real terminal session against the real binary, 40 starts and 200 key presses e
 
 The first frame is sensitive to other disk work. In the run above, one start of 40 took 55 ms. In an earlier run beside other programs, one took 280 ms.
 
+**Slow disk or slow knockon?** Before each uncached start, the benchmark also times a plain read of the program. That number has no limit. It only shows how fast the disk was at that moment.
+
+| p95 | First frame, not in the file cache | Disk alone | Result |
+|---|---|---|---|
+| Quiet laptop | 13.9 ms | 8.1 ms | pass |
+| Another program writing to the disk | 323.7 ms | 296.9 ms | miss |
+
+A miss stays a miss, also when the disk is the reason.
+
 ## Git
 
 The large project is made up: 10,000 commits, and one file with 10,000 lines of which nine in ten changed. Each screen gets 150 key presses.
