@@ -393,7 +393,8 @@ impl Impact {
         let (found, tallies, length) = (&self.found, &self.tallies, self.length());
         self.changes
             .draw(frame, area, length, look, |index, width| {
-                let reached = tally(tallies.get(index).copied().unwrap_or_default(), theme);
+                let of = |index: usize| tallies.get(index).copied().unwrap_or_default();
+                let reached = tally(of(index), of(0), theme);
                 let Some(change) = index.checked_sub(1).map(|index| &found.changes[index]) else {
                     let all = vec![Span::styled(" All changes", theme.strong)];
                     return row(all, reached, width);
@@ -460,17 +461,20 @@ fn letter_of(edit: EditKind, theme: &Theme) -> (&'static str, Style) {
     letter(kind, theme)
 }
 
-fn tally(tally: Tally, theme: &Theme) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
+/// Two columns, wide enough for the largest numbers, which are those of all changes.
+fn tally(tally: Tally, widest: Tally, theme: &Theme) -> Vec<Span<'static>> {
+    let usages = |tally: Tally| match tally.usages {
+        0 => String::new(),
+        usages => count(usages, "use"),
+    };
+    let width = usages(widest).len();
+    let mut spans = vec![Span::styled(
+        format!("  {:<width$} ", usages(tally)),
+        theme.muted,
+    )];
     if tally.breaks > 0 {
-        let text = format!("breaks {}  ", tally.breaks);
-        spans.push(Span::styled(text, theme.bad));
-    }
-    if tally.usages > 0 {
-        spans.push(Span::styled(
-            format!("{} ", count(tally.usages, "use")),
-            theme.muted,
-        ));
+        let breaks = Span::styled(format!("breaks {}", tally.breaks), theme.bad);
+        spans.insert(0, breaks);
     }
     spans
 }
