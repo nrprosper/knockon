@@ -81,6 +81,19 @@ fn a_folder_moves_with_everything_in_it() {
 }
 
 #[test]
+fn an_index_is_found_without_its_name() {
+    let test = "declare const jest: { mock(path: string): void };\njest.mock('..');\nexport {};\n";
+    let files = [
+        ("src/lib/index.ts", "export const limit = 1;\n"),
+        ("src/lib/test/limit.spec.ts", test),
+    ];
+    let sample = Sample::with("move-index", &files);
+    let plan = sample.move_file("src/lib/index.ts", "src/all.ts").unwrap();
+    let text = text_of(&plan, "limit.spec.ts");
+    assert!(text.contains("jest.mock('../../all')"), "{text}");
+}
+
+#[test]
 fn some_moves_are_refused() {
     let sample = sample("move-refused");
     let refused = |from: &str, to: &str| refusal(sample.move_file(from, to));

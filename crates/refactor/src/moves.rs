@@ -1,5 +1,7 @@
 use std::fs;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use crate::draft::Draft;
 use crate::error::{Result, refuse};
@@ -33,9 +35,17 @@ pub fn move_file(project: Project<'_>, from: &Path, to: &Path) -> Result<Plan> {
         made: Vec::new(),
     };
     let mut draft = Draft::new(project);
-    let edits = project
-        .engine
-        .move_file(&moved.from, &moved.to, project.cancel)?;
+    // Both take a while in a large project.
+    let (edits, candidates) = thread::scope(|scope| {
+        let candidates = scope.spawn(|| specifiers::candidates(project, &moved));
+        let engine = project.engine;
+        let edits = engine.move_file(&moved.from, &moved.to, project.cancel);
+        let candidates = candidates
+            .join()
+            .unwrap_or_else(|panic| resume_unwind(panic));
+        (edits, candidates)
+    });
+    let (edits, candidates) = (edits?, candidates?);
     // The engine also suggests edits to libraries, where nothing leads to these files.
     for edit in edits.iter().filter(|edit| project.owns(&edit.start.file)) {
         let file = &edit.start.file;
@@ -61,8 +71,8 @@ pub fn move_file(project: Project<'_>, from: &Path, to: &Path) -> Result<Plan> {
             draft.replace(file, start..end, new)?;
         }
     }
-    specifiers::fix(project, &mut draft, &moved)?;
-    specifiers::note_mentions(project, &mut draft, &moved)?;
+    specifiers::fix(project, &mut draft, &moved, &candidates)?;
+    specifiers::note_mentions(project, &mut draft, &moved, &candidates)?;
     let (from, to) = (project.short(&moved.from), project.short(&moved.to));
     let mut plan = Plan::new(format!("Move {from} to {to}"));
     (plan.files, plan.notes) = draft.finish();

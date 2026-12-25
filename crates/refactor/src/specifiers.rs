@@ -10,7 +10,7 @@ use crate::draft::Draft;
 use crate::error::Result;
 use crate::paths::{relative, resolve, shortened};
 use crate::plan::Move;
-use crate::project::{Project, is_code};
+use crate::project::{Project, add_new, is_code};
 
 const CALLS: [&str; 3] = ["import(", "require(", "require.resolve("];
 const TEST_TOOLS: [&str; 2] = ["jest", "vi"];
@@ -26,14 +26,40 @@ const TEST_CALLS: [&str; 9] = [
     "importMock",
 ];
 
+/// Files that could lead to what is moved, before anyone looks closer.
+pub fn candidates(project: Project<'_>, moved: &Move) -> Result<Vec<PathBuf>> {
+    // The path to an `index.ts` can be just `..`, and any other one has the name in it.
+    let name = moved.from.file_stem().and_then(|name| name.to_str());
+    let texts = match name.map(|name| name.trim_end_matches(".d")) {
+        Some(name) if name != "index" => vec![name.to_owned()],
+        _ => ["index".to_owned()].into_iter().chain(calls()).collect(),
+    };
+    let found = project.repository.files_with_texts(&texts)?;
+    let found = found.into_iter().map(|file| project.root().join(file));
+    Ok(found.filter(|file| project.owns(file)).collect())
+}
+
+fn calls() -> impl Iterator<Item = String> {
+    let tests = TEST_CALLS.iter().map(|name| format!(".{name}"));
+    CALLS.iter().map(|&call| call.to_owned()).chain(tests)
+}
+
 /// Edits what the engine left out, in every file that has such a call.
-pub fn fix(project: Project<'_>, draft: &mut Draft<'_>, moved: &Move) -> Result<()> {
-    let mut texts: Vec<_> = CALLS.map(str::to_owned).to_vec();
-    texts.extend(TEST_CALLS.map(|name| format!(".{name}")));
-    let files = project.repository.files_with_texts(&texts)?;
-    let files = files.into_iter().map(|file| project.root().join(file));
-    for file in files.filter(|file| is_code(file) && project.owns(file)) {
-        fix_file(project, draft, moved, &file)?;
+pub fn fix(
+    project: Project<'_>,
+    draft: &mut Draft<'_>,
+    moved: &Move,
+    candidates: &[PathBuf],
+) -> Result<()> {
+    let calls: Vec<_> = calls().collect();
+    let mut files = moved.files.clone();
+    add_new(&mut files, draft.edited_files());
+    add_new(&mut files, candidates.iter().cloned());
+    for file in files.iter().filter(|file| is_code(file)) {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        if calls.iter().any(|call| text.contains(call)) {
+            fix_file(project, draft, moved, file)?;
+        }
     }
     Ok(())
 }
@@ -125,7 +151,12 @@ fn follow(project: Project<'_>, moved: &Move, file: &Path, old: &str) -> Option<
 }
 
 /// Other files that still say the old path, such as `package.json`.
-pub fn note_mentions(project: Project<'_>, draft: &mut Draft<'_>, moved: &Move) -> Result<()> {
+pub fn note_mentions(
+    project: Project<'_>,
+    draft: &mut Draft<'_>,
+    moved: &Move,
+    candidates: &[PathBuf],
+) -> Result<()> {
     let from = moved.from.with_extension("");
     let has_package = |folder: &&Path| folder.join("package.json").is_file();
     let mut folders = from.ancestors().skip(1);
@@ -138,18 +169,17 @@ pub fn note_mentions(project: Project<'_>, draft: &mut Draft<'_>, moved: &Move) 
         return Ok(());
     }
     let edited = draft.edited_files();
-    for file in project.repository.files_with_texts(&[path.to_owned()])? {
-        let file: PathBuf = project.root().join(file);
-        if edited.contains(&file) || moved.files.contains(&file) || !project.owns(&file) {
+    for file in candidates {
+        if edited.contains(file) || moved.files.contains(file) {
             continue;
         }
-        let text = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();
+        let text = String::from_utf8_lossy(&std::fs::read(file)?).into_owned();
         let line = (1..)
             .zip(text.lines())
             .find(|(_, line)| line.contains(path));
         let Some((line, _)) = line else { continue };
         let location = Location {
-            file,
+            file: file.clone(),
             line,
             column: 1,
         };
