@@ -2,6 +2,42 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: Programs belong to the interface, not to the daemon
+
+**Decision.** Scripts, tests and shells are started by the window that shows them, and stop when it closes.
+
+**Why.** The daemon outlives every window, so a forgotten server would keep its port for half an hour. It also promises to run no code of the project beyond its TypeScript.
+
+**Cost.** A server doesn't survive a restart of knockon. knockon asks before it quits while something runs.
+
+**Would change it:** wanting to leave a server running and come back to it.
+
+## 2026-12-25: `vt100` understands what programs print
+
+**Decision.** The `vt100` library, pinned at 0.18.1, turns the output of a program into a screen. It is MIT licensed, has no network code and adds two more packages, `vte` and `arrayvec`.
+
+**Why not our own.** Terminals have decades of special cases, and shells, editors and test runners use many of them.
+
+**What knockon adds:** answers to programs that ask where the cursor is, and basic colours that fit its own background.
+
+**Evidence.** A test prints 200,000 random pieces of terminal codes while the size changes. zsh, `htop`, `nano`, `vi` and `git log` were tried by hand.
+
+## 2026-12-25: Tests run the project's script, not the package manager
+
+**Decision.** knockon reads the `test` script, leaves out its file patterns, and runs the rest in a shell with the wanted files added.
+
+**Why.** Projects set variables, configs and setup files there. Package managers pass extra words on in different ways, and some download themselves first.
+
+**When unsure, run more.** A name that isn't certain would make a runner skip every test and still report success. So knockon runs the whole file then, and also when several tests are wanted.
+
+**Evidence.** The three runners compare the pattern with all descriptions joined by spaces, according to their own source.
+
+## 2026-12-25: One question about trust
+
+**Decision.** One yes per project covers its scripts, its tests and its own TypeScript. The question comes before the first of them, with the command that is about to run. `Enter` is no answer.
+
+**Why.** All three run whatever the project contains, so separate questions would only look safer.
+
 ## 2026-12-25: A refactoring is a plan before it is an edit
 
 **Decision.** Rename, move and new parameters all produce the same thing: a plan with the old and new text of each file. It is shown as a diff, checked in memory for what it would break, and written only after `y`. Undo is a plan as well.
