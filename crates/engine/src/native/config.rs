@@ -5,6 +5,14 @@ use serde_json::{Map, Value, json};
 
 const FIRST_VERSION_WITH_NEW_DEFAULTS: u32 = 6;
 
+/// Which files an adjusted config should load.
+pub enum Files<'a> {
+    Unchanged,
+    Only(&'a [PathBuf]),
+    /// The parent's list was shortened, and this config must not inherit that.
+    NotInherited,
+}
+
 /// One config file and everything it extends, nearest first.
 pub struct ConfigChain {
     links: Vec<(PathBuf, Value)>,
@@ -36,24 +44,43 @@ impl ConfigChain {
         self.links.iter().skip(1).map(|(file, _)| file.as_path())
     }
 
-    /// True for a config that only exists to be extended by others.
-    pub fn lists_no_files(&self) -> bool {
-        let config = &self.links[0].1;
-        ["files", "include", "references"]
+    pub fn names_files(&self) -> bool {
+        self.links
             .iter()
-            .all(|key| config.get(key).is_none())
+            .any(|(_, config)| config.get("files").is_some())
+    }
+
+    /// True when TypeScript would give this config every file below its folder.
+    pub fn takes_everything(&self) -> bool {
+        self.links
+            .iter()
+            .all(|(_, config)| config.get("files").is_none() && config.get("include").is_none())
+    }
+
+    /// The configs of the projects that this one points to.
+    pub fn references(&self) -> Vec<PathBuf> {
+        let (file, config) = &self.links[0];
+        let directory = file.parent().unwrap_or(file);
+        config["references"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|reference| reference["path"].as_str())
+            .map(|path| normalize(&directory.join(path)))
+            .filter_map(|path| config_at(&path))
+            .collect()
     }
 
     /// Rewrites the config for TypeScript 7, or returns `None` when it needs no change.
     ///
     /// Version 7 rejects `baseUrl`, and version 6 changed defaults that 5.x projects rely on.
-    pub fn adjusted(&self, project_version: Option<u32>) -> Option<Value> {
+    pub fn adjusted(&self, project_version: Option<u32>, files: &Files<'_>) -> Option<Value> {
         let base_url = self
             .option("baseUrl")
             .and_then(|(file, value)| Some(normalize(&file.parent()?.join(value.as_str()?))));
         let has_old_defaults =
             project_version.is_some_and(|major| major < FIRST_VERSION_WITH_NEW_DEFAULTS);
-        if base_url.is_none() && !has_old_defaults {
+        if base_url.is_none() && !has_old_defaults && matches!(files, Files::Unchanged) {
             return None;
         }
 
@@ -79,6 +106,18 @@ impl ConfigChain {
             }
         }
         config.insert("compilerOptions".into(), options.into());
+        match files {
+            Files::Unchanged => {}
+            Files::Only(files) => {
+                config.insert("files".into(), json!(files));
+            }
+            Files::NotInherited => {
+                config.insert("files".into(), json!([]));
+                if self.takes_everything() {
+                    config.insert("include".into(), json!(["**/*"]));
+                }
+            }
+        }
         Some(config.into())
     }
 
@@ -134,13 +173,15 @@ fn resolve(from: &Path, name: &str) -> Option<PathBuf> {
     }
     find_in_node_modules(directory, Path::new(name))
         .or_else(|| find_in_node_modules(directory, Path::new(&format!("{name}.json"))))
-        .map(|found| {
-            if found.is_dir() {
-                found.join("tsconfig.json")
-            } else {
-                found
-            }
-        })
+        .and_then(|found| config_at(&found))
+}
+
+// A folder stands for the `tsconfig.json` inside it.
+fn config_at(path: &Path) -> Option<PathBuf> {
+    if path.is_dir() {
+        return Some(path.join("tsconfig.json")).filter(|config| config.is_file());
+    }
+    with_json_extension(path)
 }
 
 fn with_json_extension(path: &Path) -> Option<PathBuf> {
@@ -179,7 +220,8 @@ mod tests {
 
     fn adjusted(config: &Value, version: u32) -> Option<Value> {
         let read = |_: &Path| Some(config.clone());
-        ConfigChain::read(Path::new("/app/tsconfig.json"), &read)?.adjusted(Some(version))
+        ConfigChain::read(Path::new("/app/tsconfig.json"), &read)?
+            .adjusted(Some(version), &Files::Unchanged)
     }
 
     #[test]
@@ -205,6 +247,19 @@ mod tests {
         assert_eq!(options["strict"], true);
         assert_eq!(options["types"], json!(["*"]));
         assert_eq!(options.get("paths"), None);
+    }
+
+    #[test]
+    fn a_shorter_file_list_replaces_the_default_one() {
+        let read = |_: &Path| Some(json!({}));
+        let chain = ConfigChain::read(Path::new("/app/tsconfig.json"), &read).unwrap();
+        let files = [PathBuf::from("/app/tool.ts")];
+
+        assert!(chain.takes_everything());
+        assert_eq!(
+            chain.adjusted(Some(7), &Files::Only(&files)).unwrap()["files"],
+            json!(["/app/tool.ts"])
+        );
     }
 
     #[test]

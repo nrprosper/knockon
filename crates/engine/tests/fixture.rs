@@ -3,20 +3,29 @@
 use std::path::{Path, PathBuf};
 
 use knockon_engine::native::NativeEngine;
-use knockon_engine::{Cancel, CodeEngine, EngineError, Position};
+use knockon_engine::{Cancel, ChangeKind, CodeEngine, EngineError, FileChange, Position};
 use serde_json::Value;
 
-fn root() -> PathBuf {
+fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/nest-sample")
+        .join("../../fixtures")
+        .join(name)
         .canonicalize()
         .unwrap()
 }
 
+fn root() -> PathBuf {
+    fixture("nest-sample")
+}
+
 fn start() -> NativeEngine {
+    start_in(&root())
+}
+
+fn start_in(root: &Path) -> NativeEngine {
     let executable = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/engine/tsc");
     assert!(executable.exists(), "run scripts/fetch-engine.sh first");
-    NativeEngine::start(&executable, &root(), &(Box::new(|_, _| {}) as _)).unwrap()
+    NativeEngine::start(&executable, root, &(Box::new(|_, _| {}) as _)).unwrap()
 }
 
 fn position_of(symbol: &str, declaration: &str) -> Position {
@@ -93,4 +102,77 @@ fn a_cancelled_query_returns_early() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn follows_project_references() {
+    let root = fixture("project-references");
+    let engine = start_in(&root);
+    assert_eq!(engine.file_count(), 3);
+
+    let position = Position {
+        file: root.join("src/greet.ts"),
+        line: 1,
+        column: 17,
+    };
+    let found: Vec<_> = engine
+        .usages(&position, &Cancel::default())
+        .unwrap()
+        .iter()
+        .map(|place| {
+            let file = place.file.strip_prefix(&root).unwrap();
+            format!("{}:{}", file.display(), place.line)
+        })
+        .collect();
+    let wanted = [
+        "src/greet.ts:1",
+        "src/main.ts:1",
+        "src/main.ts:3",
+        "tests/greet.check.ts:1",
+        "tests/greet.check.ts:3",
+    ];
+    assert_eq!(found, wanted);
+}
+
+#[test]
+fn a_new_file_outside_the_packages_is_found() {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("nested-projects");
+    let write = |name: &str, text: &str| {
+        let file = root.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let _ = std::fs::remove_dir_all(&root);
+    write("tsconfig.json", "{}");
+    write("api/tsconfig.json", r#"{ "extends": "../tsconfig.json" }"#);
+    write("api/src/price.ts", "export const price = 5;\n");
+    write(
+        "api/src/total.ts",
+        "import { price } from './price';\nprice;\n",
+    );
+    write(
+        "tool.ts",
+        "import { price } from './api/src/price';\nprice;\n",
+    );
+    let engine = start_in(&root);
+    let usages = || {
+        let position = Position {
+            file: root.join("api/src/price.ts"),
+            line: 1,
+            column: 14,
+        };
+        engine.usages(&position, &Cancel::default()).unwrap().len()
+    };
+    assert_eq!((engine.file_count(), usages()), (3, 5));
+
+    write(
+        "later.ts",
+        "import { price } from './api/src/price';\nprice;\n",
+    );
+    let created = FileChange {
+        file: root.join("later.ts"),
+        kind: ChangeKind::Created,
+    };
+    engine.files_changed(&[created]).unwrap();
+    assert_eq!(usages(), 7);
 }
