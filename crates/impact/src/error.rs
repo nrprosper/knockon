@@ -2,6 +2,7 @@ use std::fmt;
 
 use knockon_engine::EngineError;
 use knockon_git::GitError;
+use knockon_nest::NestError;
 
 #[derive(Debug)]
 pub enum ImpactError {
@@ -29,5 +30,14 @@ impl From<EngineError> for ImpactError {
 impl From<GitError> for ImpactError {
     fn from(error: GitError) -> Self {
         Self::Git(error)
+    }
+}
+
+impl From<NestError> for ImpactError {
+    fn from(error: NestError) -> Self {
+        match error {
+            NestError::Engine(error) => Self::Engine(error),
+            NestError::Git(error) => Self::Git(error),
+        }
     }
 }

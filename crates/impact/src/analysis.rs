@@ -1,20 +1,24 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
+use std::thread::{self, ScopedJoinHandle};
 
-use knockon_engine::{Cancel, CodeEngine, Version};
-use knockon_git::{Repository, Scope};
+use knockon_engine::{Cancel, CodeEngine, EngineError, Version};
+use knockon_git::{Edits, Repository, Scope};
 use knockon_protocol::{
-    AffectedTest, EditKind, ImpactPage, ImpactScope, Location, NewProblem, Problem, Usage,
+    AffectedRoute, AffectedTest, EditKind, ImpactPage, ImpactScope, Location, LostRoute,
+    MissingProvider, NestRoute, NewProblem, Problem, SymbolKind, Usage,
 };
 
 use crate::changes::{Change, EditedFile};
 use crate::error::ImpactError;
 use crate::files::{importers, is_code, that_mention};
 use crate::lines::nearest;
+use crate::nest::{self, Nests};
 use crate::packages::unseen;
 use crate::problems::Checker;
 use crate::reach::{Explorer, Span, Walk};
 use crate::read::read;
+use crate::requests::Requests;
 use crate::versions;
 
 const PAGE: usize = 200;
@@ -41,7 +45,46 @@ pub fn analyse(
     } else {
         (versions::before(root, &edits), None)
     };
-    let files = read(engine, repository, &edits, now.as_ref(), cancel)?;
+    let compared = Compared {
+        engine,
+        repository,
+        before: &before,
+        now: now.as_ref(),
+        cancel,
+    };
+    // Reading the app takes a while, so it happens beside everything else.
+    thread::scope(|scope| {
+        let paths = nest::paths_of(root, &edits);
+        let nest = scope.spawn(move || Nests::read(&compared, &paths));
+        follow(&compared, &edits, nest, respond)
+    })
+}
+
+/// Two versions of a project.
+#[derive(Clone, Copy)]
+pub struct Compared<'a> {
+    pub engine: &'a dyn CodeEngine,
+    pub repository: &'a Repository,
+    pub before: &'a Version,
+    pub now: Option<&'a Version>,
+    pub cancel: &'a Cancel,
+}
+
+fn follow(
+    compared: &Compared<'_>,
+    edits: &Edits,
+    nest: ScopedJoinHandle<'_, Result<Nests, ImpactError>>,
+    respond: &dyn Fn(ImpactPage),
+) -> Result<(), ImpactError> {
+    let Compared {
+        engine,
+        repository,
+        before,
+        now,
+        cancel,
+    } = *compared;
+    let root = repository.root();
+    let files = read(engine, repository, edits, now, cancel)?;
     let (mut changes, mut tests) = (Vec::new(), Vec::new());
     for file in &files {
         let found = file.changes();
@@ -54,7 +97,7 @@ pub fn analyse(
     let mut run = Run {
         files: &files,
         changes: &changes,
-        checker: Checker::new(engine, cancel, root, &edits, &before, now.as_ref()),
+        checker: Checker::new(engine, cancel, root, edits, before, now),
         spans: vec![Vec::new(); changes.len()],
         direct: vec![Vec::new(); changes.len()],
         checked: HashSet::new(),
@@ -69,8 +112,8 @@ pub fn analyse(
         skipped: edits.skipped,
         ..ImpactPage::default()
     });
-    let old_usages = find_old_usages(engine, repository, &before, &changes, cancel)?;
-    let is_harmless = compare_types(engine, &before, now.as_ref(), &changes, cancel)?;
+    let old_usages = find_old_usages(engine, repository, before, &changes, cancel)?;
+    let is_harmless = compare_types(engine, before, now, &changes, cancel)?;
     let mut explorer = Explorer::new(engine, cancel);
     let mut walks = Vec::with_capacity(changes.len());
     for ((change, old_usages), is_harmless) in changes.iter().zip(old_usages).zip(is_harmless) {
@@ -98,13 +141,43 @@ pub fn analyse(
     }
     // The edited files themselves come first.
     run.check(files.iter().map(|file| file.path.clone()).collect())?;
-    let mut waiting = importers(repository, &edits, &files)?;
+    let mut waiting = importers(repository, edits, &files)?;
     waiting.extend(run.reached(&walks));
     run.check(waiting)?;
+
+    let nest = nest.join().unwrap_or(Err(EngineError::Stopped.into()))?;
+    let missing = nest.missing().into_iter().map(|missing| MissingProvider {
+        location: run.on_disk(missing.location),
+        ..missing
+    });
+    let lost_routes = nest.lost_routes().into_iter().map(|route| LostRoute {
+        location: run.on_disk(route.location),
+        ..route
+    });
+    run.send(ImpactPage {
+        missing: missing.collect(),
+        lost_routes: lost_routes.collect(),
+        ..ImpactPage::default()
+    });
+    let routes = nest.now.routes.iter().cloned().map(|route| NestRoute {
+        location: run.on_disk(route.location),
+        ..route
+    });
+    let routes: Vec<_> = routes.collect();
+    let mut requests = Requests::new(compared);
 
     for (change, (walk, holder_walk, is_harmless)) in changes.iter().zip(&mut walks) {
         explorer.finish(walk)?;
         run.send_tests(change.symbol.id, &walk.tests);
+        // A field changes every answer that has its type, even where nobody reads it.
+        let is_field = change.symbol.kind == SymbolKind::Property && !*is_harmless;
+        let through = holder_walk.seen.iter().filter(|_| is_field);
+        let seen: Vec<_> = walk.seen.iter().chain(through).cloned().collect();
+        let reached = nest::reached(&routes, change, &seen, &mut explorer)?;
+        run.send_routes(change.symbol.id, &reached);
+        let mut tests = requests.tests_of(&reached, &mut explorer)?;
+        tests.retain(|test| !walk.tests.contains(test));
+        run.send_tests(change.symbol.id, &tests);
         let is_closed = change
             .holder
             .as_ref()
@@ -236,6 +309,22 @@ impl Run<'_> {
             });
             self.send(ImpactPage {
                 tests: tests.collect(),
+                ..ImpactPage::default()
+            });
+        }
+    }
+
+    fn send_routes(&self, change: u32, routes: &[&NestRoute]) {
+        for routes in routes.chunks(PAGE) {
+            let routes = routes.iter().map(|route| AffectedRoute {
+                change,
+                method: route.method.clone(),
+                path: route.path.clone(),
+                handler: route.handler.clone(),
+                location: route.location.clone(),
+            });
+            self.send(ImpactPage {
+                routes: routes.collect(),
                 ..ImpactPage::default()
             });
         }

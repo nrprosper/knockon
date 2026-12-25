@@ -20,7 +20,12 @@ const ALLOWED: [(&str, &[&str]); 10] = [
     ),
     (
         "knockon-impact",
-        &["knockon-engine", "knockon-git", "knockon-protocol"],
+        &[
+            "knockon-engine",
+            "knockon-git",
+            "knockon-nest",
+            "knockon-protocol",
+        ],
     ),
     (
         "knockon-nest",

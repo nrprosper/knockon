@@ -74,6 +74,11 @@ impl Project {
         self.write(file, &text.replacen(old, new, 1));
     }
 
+    /// Tells the engine about a file that Git wrote.
+    pub fn changed(&self, file: &str) {
+        self.tell(file, ChangeKind::Changed);
+    }
+
     pub fn delete(&self, file: &str) {
         fs::remove_file(self.root.join(file)).unwrap();
         self.tell(file, ChangeKind::Deleted);
@@ -123,6 +128,9 @@ pub struct Impact {
     pub touches: Vec<String>,
     pub used_at: Vec<String>,
     pub tests: Vec<String>,
+    pub routes: Vec<String>,
+    pub missing: Vec<String>,
+    pub lost_routes: Vec<String>,
     pub breaks: Vec<String>,
     /// Errors with the names of the changes that caused them.
     pub causes: Vec<String>,
@@ -165,6 +173,21 @@ impl Impact {
             impact
                 .tests
                 .extend(page.tests.into_iter().map(|test| test.name));
+            let routes = page.routes.iter();
+            impact
+                .routes
+                .extend(routes.map(|route| format!("{} {}", route.method, route.path)));
+            for missing in page.missing {
+                let place = short(root, &missing.location);
+                let (class, needs, module) = (missing.class, missing.needs, missing.module);
+                let line = format!("{place} {class} needs {needs} in {module}");
+                impact.missing.push(line);
+            }
+            for lost in page.lost_routes {
+                let guards = lost.guards.join(", ");
+                let line = format!("{} {} [{guards}]", lost.method, lost.path);
+                impact.lost_routes.push(line);
+            }
             for found in page.problems {
                 let place = short(root, &found.problem.start);
                 let causes = found.changes.iter().map(|id| names[*id as usize].as_str());
@@ -177,6 +200,9 @@ impl Impact {
             &mut impact.touches,
             &mut impact.used_at,
             &mut impact.tests,
+            &mut impact.routes,
+            &mut impact.missing,
+            &mut impact.lost_routes,
             &mut impact.breaks,
             &mut impact.causes,
         ] {
