@@ -1,0 +1,62 @@
+name: Build
+
+# Both versions, packed as for a release and tried from a clean folder.
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  terminal:
+    name: Terminal version, Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.23.0
+      - run: scripts/fetch-engine.sh
+      - run: cargo build --package knockon --release --locked
+      - run: scripts/package.sh terminal
+      - run: pnpm --dir fixtures/nest-sample install --ignore-workspace --frozen-lockfile --ignore-scripts
+      - run: scripts/check-package.sh target/packages/knockon-linux-x64.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: knockon-linux-x64
+          path: target/packages
+          if-no-files-found: error
+
+  desktop:
+    name: Desktop version, Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.23.0
+      - run: scripts/install-desktop-libraries.sh
+      - run: scripts/fetch-engine.sh
+      - run: cargo build --package knockon --release --locked
+      - run: cargo build --release --locked
+        working-directory: desktop
+      - run: scripts/package.sh desktop
+      - run: pnpm --dir fixtures/nest-sample install --ignore-workspace --frozen-lockfile --ignore-scripts
+      - run: scripts/check-package.sh target/packages/knockon-desktop-linux-x64.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: knockon-desktop-linux-x64
+          path: target/packages
+          if-no-files-found: error
