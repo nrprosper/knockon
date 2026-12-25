@@ -12,7 +12,6 @@ const PACKAGES: &str = "node_modules";
 pub struct Copy {
     pub(crate) original: Repository,
     pub(crate) copy: Repository,
-    /// The commit that the work is compared with.
     pub(crate) base: String,
     /// Installed packages, which are shared with the project.
     pub(crate) shared: Vec<PathBuf>,
@@ -65,6 +64,16 @@ impl Repository {
 impl Copy {
     pub fn root(&self) -> &Path {
         self.copy.root()
+    }
+
+    /// The commit that the work is compared with.
+    pub fn start(&self) -> &str {
+        &self.base
+    }
+
+    /// The project that this is a copy of.
+    pub fn project(&self) -> &Repository {
+        &self.original
     }
 
     /// Everything that is different from the start, new files and commits included.

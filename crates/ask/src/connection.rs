@@ -16,11 +16,13 @@ pub struct Connection {
     stopper: Stopper,
     last_id: u64,
     has_changed: Cell<bool>,
+    on_change: Option<Box<dyn Fn() + Send>>,
     copy: Option<PathBuf>,
 }
 
 enum Event {
     Daemon(ClientEvent),
+    Woken,
     Stopped,
 }
 
@@ -31,6 +33,11 @@ pub struct Stopper(Sender<Event>);
 impl Stopper {
     pub fn stop(&self) {
         let _ = self.0.send(Event::Stopped);
+    }
+
+    /// Ends [`Connection::wait_for_change`], as if something had changed.
+    pub fn wake(&self) {
+        let _ = self.0.send(Event::Woken);
     }
 }
 
@@ -48,6 +55,7 @@ impl Connection {
             stopper,
             last_id: 0,
             has_changed: Cell::new(false),
+            on_change: None,
             copy: None,
         }
     }
@@ -56,6 +64,14 @@ impl Connection {
     pub fn about_copy(self, copy: PathBuf) -> Self {
         Self {
             copy: Some(copy),
+            ..self
+        }
+    }
+
+    /// Tells at once when files or Git's state change, also in the middle of a question.
+    pub fn on_change(self, tell: impl Fn() + Send + 'static) -> Self {
+        Self {
+            on_change: Some(Box::new(tell)),
             ..self
         }
     }
@@ -82,7 +98,7 @@ impl Connection {
     /// Waits until files or Git's state change, also when that was during the last question.
     pub fn wait_for_change(&self) -> Result<(), AskError> {
         while !self.has_changed.take() {
-            self.next()?;
+            self.hear()?;
         }
         Ok(())
     }
@@ -152,18 +168,31 @@ impl Connection {
 
     fn next(&self) -> Result<ServerMessage, AskError> {
         loop {
-            match self.events.recv() {
-                Ok(Event::Daemon(ClientEvent::Message(message))) => {
-                    let is_change = message == ServerMessage::WorkspaceChanged;
-                    self.has_changed.set(self.has_changed.get() || is_change);
-                    return Ok(message);
-                }
-                Ok(Event::Daemon(ClientEvent::Connected { .. })) => {}
-                Ok(Event::Daemon(ClientEvent::Disconnected { reason })) => {
-                    return Err(AskError::Failed(reason));
-                }
-                Ok(Event::Stopped) | Err(_) => return Err(AskError::Stopped),
+            if let Some(message) = self.hear()? {
+                return Ok(message);
             }
+        }
+    }
+
+    /// Waits for one event, and gives what the daemon said if it was that.
+    fn hear(&self) -> Result<Option<ServerMessage>, AskError> {
+        match self.events.recv() {
+            Ok(Event::Daemon(ClientEvent::Message(message))) => {
+                if message == ServerMessage::WorkspaceChanged {
+                    self.has_changed.set(true);
+                    self.on_change.iter().for_each(|tell| tell());
+                }
+                Ok(Some(message))
+            }
+            Ok(Event::Daemon(ClientEvent::Connected { .. })) => Ok(None),
+            Ok(Event::Daemon(ClientEvent::Disconnected { reason })) => {
+                Err(AskError::Failed(reason))
+            }
+            Ok(Event::Woken) => {
+                self.has_changed.set(true);
+                Ok(None)
+            }
+            Ok(Event::Stopped) | Err(_) => Err(AskError::Stopped),
         }
     }
 }
