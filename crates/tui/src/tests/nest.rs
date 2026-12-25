@@ -1,7 +1,7 @@
 use knockon_client::ClientEvent;
 use knockon_protocol::{
     GuardLevel, IndexState, Location, MissingProvider, NestGuard, NestModule, NestName, NestPage,
-    NestProvider, NestRoute, Query, ServerMessage,
+    NestProvider, NestRoute, ProtocolVersion, Query, ServerMessage,
 };
 
 use super::user::User;
@@ -249,4 +249,22 @@ fn other_projects_are_told_there_is_nothing() {
         screen.contains("This project has no NestJS modules or controllers"),
         "{screen}"
     );
+}
+
+#[test]
+fn an_older_daemon_that_cant_answer_is_explained() {
+    let mut user = with_nest();
+    let connected = ClientEvent::Connected {
+        root: user.root.clone(),
+        pid: 1,
+        version: ProtocolVersion { major: 1, minor: 3 },
+    };
+    user.send(AppEvent::Daemon(connected));
+    edit(&mut user);
+    for tab in ["5", "6"] {
+        user.press(tab);
+        let screen = user.screen(130, 16);
+        assert!(screen.contains("older knockon"), "{screen}");
+    }
+    assert_eq!(asked(&user), 0);
 }

@@ -161,12 +161,7 @@ impl App {
             let more = match effect {
                 Effect::Ask(topic, query) => {
                     if self.is_daemon_old {
-                        if !matches!(
-                            topic,
-                            Topic::Problems | Topic::Impact | Topic::Nest | Topic::Commit
-                        ) {
-                            self.message = Some(Message::Problem(DAEMON_IS_OLD.to_owned()));
-                        }
+                        self.explain_old_daemon(topic);
                         continue;
                     }
                     let messages = self.questions.ask(topic, query);
@@ -288,6 +283,16 @@ impl App {
             _ => return self.press_on_screen(key),
         }
         Vec::new()
+    }
+
+    fn explain_old_daemon(&mut self, topic: Topic) {
+        let reason = DAEMON_IS_OLD.to_owned();
+        match topic {
+            Topic::Problems | Topic::Commit => {}
+            Topic::Impact => self.impact.fail(reason),
+            Topic::Nest => self.nest.fail(reason),
+            _ => self.message = Some(Message::Problem(reason)),
+        }
     }
 
     fn is_filtering(&self) -> bool {

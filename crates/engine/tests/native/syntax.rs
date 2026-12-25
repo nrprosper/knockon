@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use knockon_engine::native::NativeEngine;
-use knockon_engine::{Cancel, CodeEngine, Kind, Node, Syntax, Version};
+use knockon_engine::{Cancel, ChangeKind, CodeEngine, FileChange, Kind, Node, Syntax, Version};
 
 use crate::support::start_in;
 
@@ -190,4 +190,21 @@ fn syntax_is_read_again_only_when_the_text_is_new() {
     assert!(read(&engine, &version, root.join("gone.ts")).is_none());
     fs::write(root.join("a.ts"), "const c = 1;\n").unwrap();
     assert_eq!(now().root().unwrap().text(), "const c = 1;\n");
+}
+
+#[test]
+fn a_file_that_comes_later_belongs_to_its_project_too() {
+    let (root, engine) = project("later-names", &[("a.ts", "export class A {}\n")]);
+    let finds_a = |file: &str, offset| {
+        let names = [(root.join(file), vec![offset])];
+        let version = Version::default();
+        let found = engine.origins(&version, &names, &Cancel::default());
+        found.unwrap().remove(0).remove(0).is_some()
+    };
+    assert!(finds_a("a.ts", 13));
+    let file = root.join("b.ts");
+    fs::write(&file, "import { A } from './a';\n").unwrap();
+    let kind = ChangeKind::Created;
+    engine.files_changed(&[FileChange { file, kind }]).unwrap();
+    assert!(finds_a("b.ts", 9));
 }
