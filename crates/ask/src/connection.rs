@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use knockon_client::{Client, ClientEvent, LaunchDaemon};
@@ -13,6 +14,7 @@ pub struct Connection {
     events: Receiver<Event>,
     stopper: Stopper,
     last_id: u64,
+    has_changed: Cell<bool>,
 }
 
 enum Event {
@@ -43,6 +45,7 @@ impl Connection {
             events,
             stopper,
             last_id: 0,
+            has_changed: Cell::new(false),
         }
     }
 
@@ -63,6 +66,14 @@ impl Connection {
                 IndexState::Failed { reason } => return Err(AskError::Failed(reason)),
             }
         }
+    }
+
+    /// Waits until files or Git's state change, also when that was during the last question.
+    pub fn wait_for_change(&self) -> Result<(), AskError> {
+        while !self.has_changed.take() {
+            self.next()?;
+        }
+        Ok(())
     }
 
     /// Hands over every part of the answer.
@@ -120,7 +131,11 @@ impl Connection {
     fn next(&self) -> Result<ServerMessage, AskError> {
         loop {
             match self.events.recv() {
-                Ok(Event::Daemon(ClientEvent::Message(message))) => return Ok(message),
+                Ok(Event::Daemon(ClientEvent::Message(message))) => {
+                    let is_change = message == ServerMessage::WorkspaceChanged;
+                    self.has_changed.set(self.has_changed.get() || is_change);
+                    return Ok(message);
+                }
                 Ok(Event::Daemon(ClientEvent::Connected { .. })) => {}
                 Ok(Event::Daemon(ClientEvent::Disconnected { reason })) => {
                     return Err(AskError::Failed(reason));
