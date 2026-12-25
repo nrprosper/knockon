@@ -1,6 +1,7 @@
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, process};
+use std::{env, fs, io, process};
 
 use crate::{GitError, Repository};
 
@@ -15,7 +16,7 @@ impl Repository {
         let index = Scratch::new();
         // A copy of the real index knows which files are unchanged without reading them.
         if let Some(folder) = self.git_directories()?.first() {
-            let _ = fs::copy(folder.join("index"), &index.0);
+            let _ = index.fill(&folder.join("index"));
         }
         let git = |arguments: &[&str]| {
             let mut command = self.git(arguments);
@@ -62,6 +63,16 @@ impl Scratch {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("knockon-index-{}-{number}", process::id());
         Self(env::temp_dir().join(name))
+    }
+
+    /// Keeps the time of the real index, because Git reads files again that changed since then.
+    fn fill(&self, real: &Path) -> io::Result<()> {
+        let written = fs::metadata(real)?.modified()?;
+        fs::copy(real, &self.0)?;
+        File::options()
+            .write(true)
+            .open(&self.0)?
+            .set_modified(written)
     }
 }
 

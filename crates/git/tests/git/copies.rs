@@ -1,5 +1,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::thread;
+use std::time::{Duration, UNIX_EPOCH};
 
 use crate::support::Sandbox;
 
@@ -129,4 +131,18 @@ fn a_whole_patch_leaves_the_index_alone() {
     assert!(!patch.contains("staged") && !patch.contains("installed"));
     assert_eq!(sandbox.git(&["status", "--porcelain"]), before);
     assert_eq!(sandbox.staged("a.ts"), "1\nstaged\n3\n");
+}
+
+#[test]
+fn an_edit_right_after_staging_is_in_the_patch() {
+    let sandbox = project();
+    let into_second = || UNIX_EPOCH.elapsed().unwrap().subsec_millis();
+    // Git compares whole seconds, so both versions have to be written in the same one.
+    thread::sleep(Duration::from_millis(u64::from(1010 - into_second())));
+    sandbox.write("a.ts", "staged\n");
+    sandbox.git(&["add", "a.ts"]);
+    sandbox.write("a.ts", "edited\n");
+    thread::sleep(Duration::from_secs(1));
+    let patch = String::from_utf8(sandbox.repository.whole_patch().unwrap()).unwrap();
+    assert!(patch.contains("+edited"), "{patch}");
 }
