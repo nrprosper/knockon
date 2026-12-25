@@ -27,6 +27,12 @@ pub fn answer(
             let clients = count(clients);
             respond(Response::Status { index, clients });
         }
+        Query::Sync => {
+            // Edits wait until there is an engine, so there is nothing to sync before.
+            engine()?;
+            shared.edits.wait().map_err(EngineError::Io)?;
+            respond(Response::Synced);
+        }
         Query::Usages { file, line, column } => {
             let position = Position { file, line, column };
             let locations = engine()?.usages(&position, cancel)?;

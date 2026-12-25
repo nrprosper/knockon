@@ -56,6 +56,7 @@ impl Daemon {
             })
         };
         match query {
+            Query::Sync => vec![Response::Synced],
             Query::Usages { file, line, column } => {
                 let locations = uses(root, &word_at(&file, line, column));
                 let total = u32::try_from(locations.len()).unwrap();

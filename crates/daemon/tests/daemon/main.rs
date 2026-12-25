@@ -336,6 +336,32 @@ fn an_edit_made_while_indexing_reaches_the_engine() {
 }
 
 #[test]
+fn an_answer_can_wait_for_the_latest_edit() {
+    let project = Project::new();
+    let engine = FakeEngine::default();
+    let changes = engine.changes.clone();
+    let server = project.serve(engine, LONG);
+    let connection = project.connect();
+    connection.wait_until_ready();
+    for id in 0..40 {
+        let file = project.root.join(format!("{id}.ts"));
+        std::fs::write(&file, "1").unwrap();
+        connection.client.send(ask(id, Query::Sync));
+        assert_eq!(connection.response(), (id, Response::Synced));
+        let changes = changes.lock().unwrap();
+        assert!(changes.iter().any(|change| change.file == file), "{id}");
+    }
+    connection.client.send(ClientMessage::Shutdown);
+    server.join().unwrap();
+    let left = std::fs::read_dir(&project.endpoint.directory).unwrap();
+    let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    assert!(
+        left.iter()
+            .all(|name| !name.to_string_lossy().contains("edits"))
+    );
+}
+
+#[test]
 fn an_older_client_only_hears_what_it_knows() {
     let project = Project::new();
     project.serve(FakeEngine::default(), LONG);

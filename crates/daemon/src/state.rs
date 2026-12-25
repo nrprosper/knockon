@@ -9,6 +9,7 @@ use std::time::Instant;
 use knockon_engine::CodeEngine;
 use knockon_protocol::{IndexState, ProtocolVersion, ServerMessage};
 
+use crate::edits::Edits;
 use crate::refactors::Refactors;
 use crate::trust::Trust;
 
@@ -19,6 +20,7 @@ pub struct Shared {
     pub root: PathBuf,
     pub trust: Trust,
     pub refactors: Refactors,
+    pub edits: Edits,
     inner: Mutex<Inner>,
 }
 
@@ -38,11 +40,12 @@ struct Session {
 }
 
 impl Shared {
-    pub fn new(root: PathBuf, trust: Trust, refactors: Refactors) -> Self {
+    pub fn new(root: PathBuf, trust: Trust, refactors: Refactors, edits: Edits) -> Self {
         Self {
             root,
             trust,
             refactors,
+            edits,
             inner: Mutex::new(Inner {
                 index: IndexState::Starting,
                 engine: None,
