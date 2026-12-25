@@ -329,3 +329,31 @@ fn an_edit_made_while_indexing_reaches_the_engine() {
     }
     assert_eq!(changes.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn an_older_client_only_hears_what_it_knows() {
+    let project = Project::new();
+    project.serve(FakeEngine::default(), LONG);
+    project.connect().wait_until_ready();
+
+    let mut stream = UnixStream::connect(&project.endpoint.socket).unwrap();
+    let version = ProtocolVersion { major: 1, minor: 0 };
+    let client = "0.1.0".to_owned();
+    let hello = ClientMessage::Hello { version, client };
+    stream.write_all(&encode(&hello).unwrap()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let newer = project.connect();
+    newer.wait_until_ready();
+    std::fs::write(project.root.join("a.ts"), "1").unwrap();
+    newer.wait_for(|event| {
+        matches!(event, ClientEvent::Message(ServerMessage::WorkspaceChanged)).then_some(())
+    });
+
+    let wait = Some(Duration::from_millis(300));
+    stream.set_read_timeout(wait).unwrap();
+    let mut heard = Vec::new();
+    let _ = stream.read_to_end(&mut heard);
+    let heard = String::from_utf8_lossy(&heard);
+    assert!(heard.contains("welcome") && heard.contains("ready"));
+    assert!(!heard.contains("workspaceChanged"));
+}

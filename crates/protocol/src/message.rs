@@ -67,6 +67,9 @@ pub enum ServerMessage {
         id: RequestId,
         response: Response,
     },
+    /// Something that only newer versions know. Clients skip it.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -75,6 +75,15 @@ fn keeps_going_after_an_invalid_message() {
 }
 
 #[test]
+fn news_from_a_newer_daemon_can_be_skipped() {
+    let json = br#"{"type":"somethingNew","detail":{"count":1}}"#;
+    let mut decoder = FrameDecoder::default();
+    decoder.push(&u32::try_from(json.len()).unwrap().to_be_bytes());
+    decoder.push(json);
+    assert_eq!(decoder.decode().unwrap(), Some(ServerMessage::Unknown));
+}
+
+#[test]
 fn accepts_only_the_same_major_version() {
     let newer_minor = ProtocolVersion {
         minor: PROTOCOL_VERSION.minor + 1,
