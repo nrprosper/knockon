@@ -7,12 +7,12 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use super::{Focus, halves};
+use super::{Focus, halves, open_code};
 use crate::effect::Effect;
-use crate::git::{Action, Look};
 use crate::text::{count, printable};
 use crate::theme::Theme;
 use crate::widgets::{Document, List, ListLook, Pane, Step, fill, note, padded, row};
+use crate::work::{Action, Look};
 
 /// Changed files and the diff of the selected one.
 #[derive(Debug, Default)]
@@ -90,6 +90,7 @@ impl Changes {
             (KeyCode::Char('u'), _) if key.modifiers.is_empty() => {
                 return self.act(Action::Unstage, |row| row == Section::Staged);
             }
+            (KeyCode::Enter, Focus::Detail) => return open_code(&self.pane),
             (KeyCode::Char('e'), _) => return self.open(),
             (KeyCode::Char('b'), _) => return self.blame(),
             (_, Focus::Detail) => self.pane.press(key),
@@ -151,6 +152,10 @@ impl Changes {
             Section::Conflicts => "mark as solved",
             Section::Changes | Section::New => "stage",
         })
+    }
+
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.changes().iter().map(|change| change.path.as_path())
     }
 
     pub fn count(&self) -> usize {

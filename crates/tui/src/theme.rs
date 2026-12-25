@@ -23,6 +23,12 @@ pub struct Theme {
     pub moved: Style,
     pub added_line: Style,
     pub removed_line: Style,
+    /// The name that a key press would look up.
+    pub name: Style,
+    pub code_keyword: Style,
+    pub code_type: Style,
+    pub code_text: Style,
+    pub code_punctuation: Style,
 }
 
 /// A colour, and the closest one in the 256 that older terminals have.
@@ -45,6 +51,11 @@ struct Palette {
     moved: Shade,
     added_line: Shade,
     removed_line: Shade,
+    name: Shade,
+    code_keyword: Shade,
+    code_type: Shade,
+    code_text: Shade,
+    code_punctuation: Shade,
 }
 
 const DARK: Palette = Palette {
@@ -64,6 +75,11 @@ const DARK: Palette = Palette {
     moved: (0xb99fdc, 140),
     added_line: (0x1e3025, 22),
     removed_line: (0x3b2426, 52),
+    name: (0x34507c, 24),
+    code_keyword: (0xb3a4d2, 146),
+    code_type: (0x93c1c4, 109),
+    code_text: (0xc9b48e, 180),
+    code_punctuation: (0x92929b, 246),
 };
 
 const LIGHT: Palette = Palette {
@@ -83,6 +99,11 @@ const LIGHT: Palette = Palette {
     moved: (0x764ba3, 97),
     added_line: (0xdcf1df, 194),
     removed_line: (0xfae0dd, 224),
+    name: (0xbcd3f7, 153),
+    code_keyword: (0x6a4b9c, 97),
+    code_type: (0x1f6a72, 23),
+    code_text: (0x7d5a14, 94),
+    code_punctuation: (0x67676d, 242),
 };
 
 impl Theme {
@@ -122,6 +143,11 @@ impl Theme {
             moved: front(palette.moved),
             added_line: back(palette.added_line),
             removed_line: back(palette.removed_line),
+            name: back(palette.name).fg(color(palette.strong)),
+            code_keyword: front(palette.code_keyword),
+            code_type: front(palette.code_type),
+            code_text: front(palette.code_text),
+            code_punctuation: front(palette.code_punctuation),
         }
     }
 }
@@ -166,12 +192,21 @@ mod tests {
                     palette.warn,
                     palette.bad,
                     palette.moved,
+                    palette.code_keyword,
+                    palette.code_type,
+                    palette.code_text,
+                    palette.code_punctuation,
                 ] {
                     let contrast = contrast(panel.0, text.0);
                     assert!(contrast >= 4.5, "{:x} on {:x}: {contrast}", text.0, panel.0);
                 }
             }
-            for row in [palette.selected, palette.added_line, palette.removed_line] {
+            for row in [
+                palette.selected,
+                palette.name,
+                palette.added_line,
+                palette.removed_line,
+            ] {
                 assert!(contrast(row.0, palette.text.0) >= 4.5);
             }
         }

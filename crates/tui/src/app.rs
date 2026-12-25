@@ -1,17 +1,25 @@
+use std::collections::HashSet;
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use knockon_client::ClientEvent;
-use knockon_git::{GitError, Head};
-use knockon_protocol::{IndexState, ServerMessage};
+use knockon_git::{GitError, Head, Status};
+use knockon_protocol::{ClientMessage, IndexState, Location, PROTOCOL_VERSION, ServerMessage};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::code::{Source, is_code};
 use crate::dialogs::{Answer, Dialog};
 use crate::effect::Effect;
 use crate::event::AppEvent;
-use crate::git::{Action, Finished, Loaded, Look};
-use crate::screens::{BlamePage, Branches, Changes, History};
+use crate::help;
+use crate::lookup::Lookup;
+use crate::questions::{Questions, Topic};
+use crate::screens::{
+    BlamePage, Branches, Changes, CodePage, Finder, History, PlacesPage, Problems,
+};
 use crate::widgets::Input;
+use crate::work::{Action, Files, Finished, Loaded, Look};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Connection {
@@ -25,6 +33,15 @@ pub enum Tab {
     Changes,
     History,
     Branches,
+    Problems,
+}
+
+/// Something opened on top of a screen. Escape goes back to what was there before.
+#[derive(Debug)]
+pub enum Page {
+    Blame(BlamePage),
+    Code(CodePage),
+    Places(PlacesPage),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +52,7 @@ pub enum Message {
 
 #[derive(Debug)]
 pub struct App {
+    pub root: PathBuf,
     pub project: String,
     pub connection: Connection,
     pub index: IndexState,
@@ -43,7 +61,9 @@ pub struct App {
     pub changes: Changes,
     pub history: History,
     pub branches: Branches,
-    pub blame: Option<BlamePage>,
+    pub problems: Problems,
+    pub pages: Vec<Page>,
+    pub finder: Option<Finder>,
     pub dialog: Option<Dialog>,
     pub message: Option<Message>,
     pub now: i64,
@@ -52,11 +72,19 @@ pub struct App {
     wanted_blame: Option<(PathBuf, Option<String>)>,
     /// The message of a commit that was refused, so it isn't typed twice.
     draft: Input,
+    pub questions: Questions,
+    pub lookup: Option<Lookup>,
+    files: Arc<Files>,
+    /// Another window keeps a daemon running that is too old for searching code.
+    is_daemon_old: bool,
 }
 
 impl App {
-    pub fn new(project: String, clock: fn() -> i64) -> Self {
+    pub fn new(root: PathBuf, clock: fn() -> i64) -> Self {
+        let name = root.file_name().unwrap_or(root.as_os_str());
+        let project = name.to_string_lossy().into_owned();
         Self {
+            root,
             project,
             connection: Connection::Connecting,
             index: IndexState::Starting,
@@ -65,7 +93,9 @@ impl App {
             changes: Changes::default(),
             history: History::default(),
             branches: Branches::default(),
-            blame: None,
+            problems: Problems::default(),
+            pages: Vec::new(),
+            finder: None,
             dialog: None,
             message: None,
             now: clock(),
@@ -73,6 +103,10 @@ impl App {
             should_quit: false,
             wanted_blame: None,
             draft: Input::default(),
+            questions: Questions::default(),
+            lookup: None,
+            files: Arc::default(),
+            is_daemon_old: false,
         }
     }
 
@@ -81,8 +115,13 @@ impl App {
         let effects = match event {
             AppEvent::Key(key) if key.kind != KeyEventKind::Release => self.press(&key),
             AppEvent::Paste(text) => {
-                if let Some(dialog) = &mut self.dialog {
-                    dialog.paste(&text);
+                match (&mut self.dialog, &mut self.finder) {
+                    (Some(dialog), _) => dialog.paste(&text),
+                    (None, Some(finder)) => {
+                        let effects = finder.paste(&text);
+                        return self.carry_out(effects);
+                    }
+                    (None, None) => {}
                 }
                 Vec::new()
             }
@@ -96,6 +135,7 @@ impl App {
             AppEvent::Loaded(loaded) => self.show(*loaded),
             AppEvent::Finished(finished) => self.finish(finished),
         };
+        let effects = self.carry_out(effects);
         for effect in &effects {
             if let Effect::Look(Look::Blame(file, commit)) = effect {
                 self.wanted_blame = Some((file.clone(), commit.clone()));
@@ -104,15 +144,87 @@ impl App {
         effects
     }
 
+    // Some effects only change the app itself, and may lead to more effects.
+    fn carry_out(&mut self, effects: Vec<Effect>) -> Vec<Effect> {
+        let mut left = Vec::with_capacity(effects.len());
+        for effect in effects {
+            let more = match effect {
+                Effect::Ask(topic, query) => {
+                    if self.is_daemon_old {
+                        if topic != Topic::Problems {
+                            self.message = Some(Message::Problem(DAEMON_IS_OLD.to_owned()));
+                        }
+                        continue;
+                    }
+                    let messages = self.questions.ask(topic, query);
+                    left.extend(messages.into_iter().map(Effect::Send));
+                    continue;
+                }
+                Effect::Drop(topic) => {
+                    let messages = self.questions.drop(topic);
+                    left.extend(messages.into_iter().map(Effect::Send));
+                    continue;
+                }
+                Effect::Find { name, place, query } => self.find(name, place, query),
+                Effect::Open(place) => self.open_code(place),
+                Effect::OpenOutline(file) => {
+                    let files = Arc::clone(&self.files);
+                    let (finder, effects) = Finder::outline(self.root.clone(), files, file);
+                    self.finder = Some(finder);
+                    effects
+                }
+                Effect::AskTrust(version) => {
+                    self.dialog = Some(Dialog::Trust(version));
+                    continue;
+                }
+                other => {
+                    left.push(other);
+                    continue;
+                }
+            };
+            left.extend(self.carry_out(more));
+        }
+        left
+    }
+
     /// Reads again what is on screen. Lists keep their place.
-    pub fn refresh(&self) -> Vec<Effect> {
+    pub fn refresh(&mut self) -> Vec<Effect> {
         let mut looks = vec![Look::Status];
         match self.tab {
-            Tab::Changes => {}
+            Tab::Changes | Tab::Problems => {}
             Tab::History => looks.push(Look::Log { skip: 0 }),
             Tab::Branches => looks.push(Look::Branches),
         }
-        looks.into_iter().map(Effect::Look).collect()
+        let mut effects: Vec<_> = looks.into_iter().map(Effect::Look).collect();
+        match self.pages.last_mut() {
+            Some(Page::Code(page)) => effects.extend(page.refresh()),
+            Some(Page::Places(page)) => effects.extend(page.refresh()),
+            Some(Page::Blame(_)) | None => {}
+        }
+        effects
+    }
+
+    pub fn is_showing_problems(&self) -> bool {
+        self.tab == Tab::Problems && self.pages.is_empty()
+    }
+
+    fn open_code(&mut self, mut place: Location) -> Vec<Effect> {
+        place.file = self.root.join(&place.file);
+        self.finder = None;
+        let (page, effects) = CodePage::open(&place);
+        self.pages.push(Page::Code(page));
+        effects
+    }
+
+    fn open_finder(&mut self, for_files: bool) -> Vec<Effect> {
+        let (root, files) = (self.root.clone(), Arc::clone(&self.files));
+        let (finder, effects) = if for_files {
+            Finder::files(root, files)
+        } else {
+            (Finder::symbols(root, files), Vec::new())
+        };
+        self.finder = Some(finder);
+        effects
     }
 
     fn press(&mut self, key: &KeyEvent) -> Vec<Effect> {
@@ -133,23 +245,40 @@ impl App {
             }
             return Vec::new();
         }
+        if let Some(finder) = &mut self.finder {
+            return finder.press(key).unwrap_or_else(|| {
+                self.finder = None;
+                vec![Effect::Drop(Topic::Symbols), Effect::Drop(Topic::Outline)]
+            });
+        }
         match key.code {
+            KeyCode::Char('p') if is_control => return self.open_finder(true),
+            KeyCode::Char('t') if is_control => return self.open_finder(false),
+            _ if is_control => return self.press_on_screen(key),
+            KeyCode::Char('f') => return self.open_finder(true),
+            KeyCode::Char('s') => return self.open_finder(false),
             KeyCode::Char('q') => self.should_quit = true,
-            KeyCode::Char('?') => self.dialog = Some(Dialog::Help),
+            KeyCode::Char('?') => self.dialog = Some(Dialog::Help(help::keys_of(self))),
             KeyCode::Char('r') => return self.refresh(),
             KeyCode::Char('1') => return self.open(Tab::Changes),
             KeyCode::Char('2') => return self.open(Tab::History),
             KeyCode::Char('3') => return self.open(Tab::Branches),
+            KeyCode::Char('4') => return self.open(Tab::Problems),
             _ => return self.press_on_screen(key),
         }
         Vec::new()
     }
 
     fn press_on_screen(&mut self, key: &KeyEvent) -> Vec<Effect> {
-        if let Some(page) = &mut self.blame {
-            return page.press(key).unwrap_or_else(|| {
-                self.blame = None;
-                Vec::new()
+        if let Some(page) = self.pages.last_mut() {
+            let effects = match page {
+                Page::Blame(page) => page.press(key),
+                Page::Code(page) => page.press(key, &self.root),
+                Page::Places(page) => page.press(key),
+            };
+            return effects.unwrap_or_else(|| {
+                self.pages.pop();
+                self.go_back()
             });
         }
         match (self.tab, key.code) {
@@ -164,15 +293,34 @@ impl App {
                 self.dialog = Some(Dialog::NewBranch(Input::default()));
             }
             (Tab::Branches, _) => return self.branches.press(key),
+            (Tab::Problems, _) => return self.problems.press(key),
         }
         Vec::new()
     }
 
     fn open(&mut self, tab: Tab) -> Vec<Effect> {
         self.tab = tab;
-        self.blame = None;
+        self.pages.clear();
         self.wanted_blame = None;
-        self.refresh()
+        let mut effects = vec![Effect::Drop(Topic::Places), Effect::Drop(Topic::Definition)];
+        effects.extend(self.refresh());
+        if tab == Tab::Problems {
+            effects.extend(self.problems.open());
+        }
+        effects
+    }
+
+    // What lies below may have missed changes while it was covered.
+    fn go_back(&mut self) -> Vec<Effect> {
+        let mut effects = vec![Effect::Drop(Topic::Places), Effect::Drop(Topic::Describe)];
+        match self.pages.last_mut() {
+            Some(Page::Code(page)) => effects.extend(page.refresh()),
+            Some(Page::Places(page)) => effects.extend(page.refresh()),
+            Some(Page::Blame(_)) => {}
+            None if self.tab == Tab::Problems => effects.extend(self.problems.open()),
+            None => {}
+        }
+        effects
     }
 
     fn start_commit(&mut self) {
@@ -188,10 +336,28 @@ impl App {
 
     fn hear(&mut self, event: ClientEvent) -> Vec<Effect> {
         match event {
-            ClientEvent::Connected { .. } => self.connection = Connection::Connected,
-            ClientEvent::Disconnected { reason } => self.connection = Connection::Lost { reason },
-            ClientEvent::Message(ServerMessage::Index { state }) => self.index = state,
-            ClientEvent::Message(ServerMessage::WorkspaceChanged) => return self.refresh(),
+            ClientEvent::Connected { version, .. } => {
+                self.connection = Connection::Connected;
+                self.is_daemon_old = version.minor < PROTOCOL_VERSION.minor;
+            }
+            ClientEvent::Disconnected { reason } => {
+                self.connection = Connection::Lost { reason };
+                self.questions.set_ready(false);
+            }
+            ClientEvent::Message(ServerMessage::Index { state }) => {
+                let is_ready = matches!(state, IndexState::Ready { .. });
+                self.index = state;
+                return send(self.questions.set_ready(is_ready));
+            }
+            ClientEvent::Message(ServerMessage::WorkspaceChanged) => {
+                self.problems.expire();
+                return self.refresh();
+            }
+            ClientEvent::Message(ServerMessage::Response { id, response }) => {
+                if let Some(topic) = self.questions.settle(id, &response) {
+                    return self.hear_answer(topic, response);
+                }
+            }
             ClientEvent::Message(_) => {}
         }
         Vec::new()
@@ -201,16 +367,22 @@ impl App {
         match loaded {
             Loaded::Status(status) => {
                 self.now = (self.clock)();
+                let mut effects = Vec::new();
                 if let Ok(status) = &status {
                     self.head = Some(status.head.clone());
+                    let changed = changed_files(&self.root, status);
+                    effects.extend(self.problems.update_changed(changed));
                 }
-                return self.changes.update(status);
+                effects.extend(self.changes.update(status));
+                return effects;
             }
             Loaded::Diff(change, side, diff) => self.changes.show(&change, side, diff),
             Loaded::Log(skip, Ok(page)) => return self.history.update(skip, page),
             Loaded::BranchLog(name, Ok(commits)) => self.branches.show(&name, commits),
-            Loaded::Commit(hash, detail) => match &mut self.blame {
-                Some(page) if page.shows_commit() => page.show(&hash, detail, self.now),
+            Loaded::Commit(hash, detail) => match self.pages.last_mut() {
+                Some(Page::Blame(page)) if page.shows_commit() => {
+                    page.show(&hash, detail, self.now)
+                }
                 _ => self.history.show(&hash, detail, self.now),
             },
             Loaded::Branches(branches) => return self.branches.update(branches),
@@ -220,15 +392,60 @@ impl App {
                 }
                 self.wanted_blame = None;
                 match blame {
-                    Ok(blame) => self.blame = Some(BlamePage::new(file, blame)),
+                    Ok(blame) => self.pages.push(Page::Blame(BlamePage::new(file, blame))),
                     Err(error) => self.report("Can't show who changed this file", &error),
                 }
             }
+            Loaded::Files(Ok(files)) => {
+                self.files = Arc::new(self.sort_files(files));
+                if let Some(finder) = &mut self.finder {
+                    return finder.update_files(Arc::clone(&self.files));
+                }
+            }
+            Loaded::Files(Err(error)) => self.report("Can't list the files", &error),
+            Loaded::Match(text, matches) => {
+                if let Some(finder) = &mut self.finder {
+                    return finder.show_matches(&text, matches);
+                }
+            }
+            Loaded::Lines(lines) => {
+                if let Some(Page::Places(page)) = self.pages.last_mut() {
+                    page.show_lines(lines);
+                }
+            }
+            Loaded::Source(file, source) => return self.show_source(&file, source),
             Loaded::Log(_, Err(error)) | Loaded::BranchLog(_, Err(error)) => {
                 self.report("Can't read the history", &error);
             }
         }
         Vec::new()
+    }
+
+    // Only one of these is on screen, and that one asked for the file.
+    fn show_source(&mut self, file: &Path, source: Result<Source, String>) -> Vec<Effect> {
+        let mut source = Some(source);
+        if let Some(finder) = &mut self.finder {
+            finder.show_source(file, &mut source);
+        }
+        if source.is_none() {
+            return Vec::new();
+        }
+        match self.pages.last_mut() {
+            Some(Page::Code(page)) => return page.show_source(file, &mut source),
+            Some(Page::Places(page)) => page.show_source(file, &mut source),
+            Some(Page::Blame(_)) => {}
+            None => self.problems.show_source(file, &mut source),
+        }
+        Vec::new()
+    }
+
+    // Changed files come first, because they are what people work on.
+    fn sort_files(&self, files: Files) -> Files {
+        let changed: HashSet<_> = self.changes.paths().collect();
+        let mut files: Vec<_> = files.paths.into_iter().zip(files.names).collect();
+        files.sort_by_key(|(path, _)| !changed.contains(path.as_path()));
+        let (paths, names) = files.into_iter().unzip();
+        Files { paths, names }
     }
 
     fn finish(&mut self, finished: Finished) -> Vec<Effect> {
@@ -264,6 +481,19 @@ impl App {
             self.message = Some(Message::Problem(format!("{title}: {reason}")));
         }
     }
+}
+
+const DAEMON_IS_OLD: &str =
+    "Another window still runs an older knockon. Close it and start this one again.";
+
+fn send(messages: Vec<ClientMessage>) -> Vec<Effect> {
+    messages.into_iter().map(Effect::Send).collect()
+}
+
+fn changed_files(root: &Path, status: &Status) -> Vec<PathBuf> {
+    let changes = status.changes.iter();
+    let paths = changes.map(|change| root.join(&change.path));
+    paths.filter(|path| is_code(path)).collect()
 }
 
 fn title_of(action: &Action) -> &'static str {

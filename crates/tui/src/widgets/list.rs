@@ -14,6 +14,7 @@ pub struct List {
     pub selected: usize,
     offset: usize,
     height: usize,
+    is_jumping: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -77,6 +78,18 @@ impl List {
         self.clamp(length);
     }
 
+    /// Goes far, and shows some rows above so the place is easy to read.
+    pub fn jump(&mut self, index: usize) {
+        self.selected = index;
+        self.is_jumping = true;
+    }
+
+    /// The row on screen that is selected, if it is visible.
+    pub fn selected_row(&self) -> Option<u16> {
+        let row = self.selected.checked_sub(self.offset)?;
+        u16::try_from(row).ok().filter(|_| row < self.height)
+    }
+
     pub fn clamp(&mut self, length: usize) {
         self.selected = self.selected.min(length.saturating_sub(1));
     }
@@ -127,6 +140,13 @@ impl List {
         self.clamp(length);
         let last_offset = length.saturating_sub(self.height);
         let lowest = (self.selected + 1).saturating_sub(self.height);
+        let is_visible = (self.offset..self.offset + self.height).contains(&self.selected);
+        if self.is_jumping && self.height > 0 {
+            self.is_jumping = false;
+            if !is_visible || self.offset == 0 {
+                self.offset = self.selected.saturating_sub(self.height / 3);
+            }
+        }
         self.offset = self.offset.clamp(lowest, self.selected.max(lowest));
         self.offset = self.offset.min(last_offset);
         self.offset..(self.offset + self.height).min(length)

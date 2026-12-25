@@ -35,6 +35,12 @@ impl Pane {
         if title != self.title {
             self.list = List::default();
             self.shift = 0;
+            // A diff is opened for its changes, not for what surrounds them.
+            if let Ok(document) = &result
+                && document.is_plain_diff()
+            {
+                self.list.selected = document.first_change().unwrap_or(0);
+            }
         }
         self.title = title;
         self.content = match result {

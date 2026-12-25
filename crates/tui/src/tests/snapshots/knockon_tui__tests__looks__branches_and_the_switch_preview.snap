@@ -2,7 +2,7 @@
 source: crates/tui/src/tests/looks.rs
 expression: "user.screen(110, 16)"
 ---
-" knockon   1 Changes 3  2 History  3 Branches                                         shop  main   connecting "
+" knockon   1 Changes 3  2 History  3 Branches  4 Problems                             shop  main   connecting "
 " * main                                      2d  bf6bf08 feature/audit feat: users and orders         Ada  2d "
 "   feature/audit                             2d                                                               "
 "                       ▎                                                                                      "
@@ -17,4 +17,4 @@ expression: "user.screen(110, 16)"
 "                                                                                                              "
 "                                                                                                              "
 "                                                                                                              "
-" enter switch   N new branch                                                                  ? keys   q quit "
+" enter switch   N new branch                                                         f find   ? keys   q quit "

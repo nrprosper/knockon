@@ -59,6 +59,7 @@ struct Runner<'a> {
     repository: Repository,
     jobs: Jobs,
     keyboard: Arc<Keyboard>,
+    client: Option<Client>,
 }
 
 fn show(
@@ -66,8 +67,7 @@ fn show(
     root: &Path,
     connect: impl FnOnce(OnClientEvent) -> Client,
 ) -> io::Result<()> {
-    let name = root.file_name().unwrap_or(root.as_os_str());
-    let mut app = App::new(name.to_string_lossy().into_owned(), text::now);
+    let mut app = App::new(root.to_owned(), text::now);
     let theme = Theme::from_environment();
     draw(terminal, &mut app, &theme)?;
 
@@ -80,12 +80,13 @@ fn show(
         jobs: Jobs::start(&repository, &sender),
         repository,
         keyboard: Keyboard::start(sender.clone()),
+        client: None,
     };
     let first = runner.app.refresh();
     runner.perform(first)?;
-    let _client = connect(Box::new(move |event| {
+    runner.client = Some(connect(Box::new(move |event| {
         let _ = sender.send(AppEvent::Daemon(event));
-    }));
+    })));
     runner.run(&events)
 }
 
@@ -129,6 +130,11 @@ impl Runner<'_> {
             match effect {
                 Effect::Look(look) => self.jobs.look(look),
                 Effect::Act(action) => self.jobs.act(action),
+                Effect::Send(message) => {
+                    if let Some(client) = &self.client {
+                        client.send(message);
+                    }
+                }
                 Effect::Edit { file, line } => self.edit(&file, line)?,
                 Effect::CommitInEditor(message) => {
                     let mut commit = self.repository.interactive();
@@ -139,6 +145,13 @@ impl Runner<'_> {
                     }
                     self.lend_terminal(commit, true)?;
                 }
+                // The app has already carried these out.
+                Effect::Ask(..)
+                | Effect::Drop(_)
+                | Effect::Find { .. }
+                | Effect::Open(_)
+                | Effect::OpenOutline(_)
+                | Effect::AskTrust(_) => {}
             }
         }
         Ok(())

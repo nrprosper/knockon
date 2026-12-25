@@ -1,13 +1,17 @@
 //! The terminal interface. It draws first and talks to the daemon and Git afterwards.
 
 mod app;
+mod code;
 mod dialogs;
 mod editor;
 mod effect;
 mod event;
-mod git;
+mod fuzzy;
+mod help;
 mod input;
 mod jobs;
+mod lookup;
+mod questions;
 mod runner;
 mod screens;
 #[cfg(test)]
@@ -16,5 +20,6 @@ mod text;
 mod theme;
 mod view;
 mod widgets;
+mod work;
 
 pub use runner::run;

@@ -153,7 +153,7 @@ fn blame_opens_the_commit_and_goes_back() {
     user.press("esc");
     assert!(user.screen(110, 24).contains("Ada Lovelace"));
     user.press("esc");
-    assert!(user.app.blame.is_none());
+    assert!(user.app.pages.is_empty());
 }
 
 #[test]

@@ -4,7 +4,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::Span;
 
-use crate::app::{App, Connection, Message, Tab};
+use crate::app::{App, Connection, Message, Page, Tab};
 use crate::dialogs::hints;
 use crate::screens::{Focus, distance};
 use crate::text::printable;
@@ -12,6 +12,8 @@ use crate::theme::Theme;
 use crate::widgets::{fill, padded, row};
 
 const ROOM_FOR_PROJECT: u16 = 90;
+/// What the keys on the right of the footer take, with a gap.
+const ROOM_FOR_REST: usize = 28;
 
 pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
     let [header, body, footer] = Layout::vertical([
@@ -23,11 +25,18 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
 
     fill(frame, frame.area(), theme.base);
     draw_header(frame, header, app, theme);
-    match (&mut app.blame, app.tab) {
-        (Some(page), _) => page.draw(frame, body, app.now, theme),
+    let is_loading = !matches!(app.index, IndexState::Ready { .. });
+    match (app.pages.last_mut(), app.tab) {
+        (Some(Page::Blame(page)), _) => page.draw(frame, body, app.now, theme),
+        (Some(Page::Code(page)), _) => page.draw(frame, body, &app.root, theme),
+        (Some(Page::Places(page)), _) => page.draw(frame, body, &app.root, theme),
         (_, Tab::Changes) => app.changes.draw(frame, body, theme),
         (_, Tab::History) => app.history.draw(frame, body, app.now, theme),
         (_, Tab::Branches) => app.branches.draw(frame, body, app.now, theme),
+        (_, Tab::Problems) => app.problems.draw(frame, body, &app.root, is_loading, theme),
+    }
+    if let Some(finder) = &mut app.finder {
+        finder.draw(frame, body, is_loading, theme);
     }
     draw_footer(frame, footer, app, theme);
     if let Some(dialog) = &app.dialog {
@@ -38,14 +47,17 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
 fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     fill(frame, area, theme.bar);
     let mut left = vec![Span::styled(" knockon  ", theme.accent)];
-    let count = match app.changes.count() {
+    let number = |count: usize| match count {
         0 => String::new(),
         count => format!(" {count}"),
     };
+    let changes = number(app.changes.count());
+    let problems = number(app.problems.count());
     for (key, name, count, tab) in [
-        ("1", "Changes", count, Tab::Changes),
+        ("1", "Changes", changes, Tab::Changes),
         ("2", "History", String::new(), Tab::History),
         ("3", "Branches", String::new(), Tab::Branches),
+        ("4", "Problems", problems, Tab::Problems),
     ] {
         let (key_style, style) = if app.tab == tab {
             let open = theme.selected.patch(theme.strong);
@@ -54,7 +66,14 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             (theme.faint, theme.muted)
         };
         left.push(Span::styled(format!(" {key} "), key_style));
-        left.push(Span::styled(format!("{name}{count} "), style));
+        left.push(Span::styled(name, style));
+        let is_bad = tab == Tab::Problems && !count.is_empty();
+        let count_style = if is_bad {
+            style.patch(theme.bad)
+        } else {
+            style
+        };
+        left.push(Span::styled(format!("{count} "), count_style));
     }
 
     let mut right = Vec::new();
@@ -99,20 +118,51 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     let left = match &app.message {
         Some(Message::Done(text)) => vec![Span::styled(printable(text.as_bytes()), theme.good)],
         Some(Message::Problem(text)) => vec![Span::styled(printable(text.as_bytes()), theme.bad)],
-        None => hints(&keys(app), theme).spans,
+        None => {
+            let mut keys = keys(app);
+            // Half a hint helps nobody.
+            while hints(&keys, theme).width() + ROOM_FOR_REST > usize::from(area.width) {
+                if keys.pop().is_none() {
+                    break;
+                }
+            }
+            hints(&keys, theme).spans
+        }
     };
-    let right = hints(&[("?", "keys"), ("q", "quit")], theme).spans;
+    let right = if app.finder.is_some() {
+        Vec::new()
+    } else {
+        hints(&[("f", "find"), ("?", "keys"), ("q", "quit")], theme).spans
+    };
     frame.render_widget(row(left, right, area.width), area);
 }
 
 /// The few keys that matter most right now. The rest is behind `?`.
 fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
-    if let Some(page) = &app.blame {
-        return if page.shows_commit() {
-            vec![("n", "next change"), ("esc", "back")]
-        } else {
-            vec![("enter", "open commit"), ("e", "edit"), ("esc", "back")]
-        };
+    if let Some(finder) = &app.finder {
+        return finder.hints();
+    }
+    match app.pages.last() {
+        Some(Page::Blame(page)) if page.shows_commit() => {
+            return vec![("n", "next change"), ("esc", "back")];
+        }
+        Some(Page::Blame(_)) => {
+            return vec![("enter", "open commit"), ("e", "edit"), ("esc", "back")];
+        }
+        Some(Page::Code(_)) => {
+            return vec![
+                ("enter", "definition"),
+                ("u", "usages"),
+                ("i", "implementations"),
+                ("e", "edit"),
+                ("esc", "back"),
+                ("o", "outline"),
+            ];
+        }
+        Some(Page::Places(_)) => {
+            return vec![("enter", "open code"), ("e", "edit"), ("esc", "back")];
+        }
+        None => {}
     }
     let space = app.changes.space_action().map(|action| ("space", action));
     match (app.tab, app.changes.focus, app.history.focus) {
@@ -129,8 +179,8 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
         }
         (Tab::Changes, Focus::Detail, _) => {
             let rest = [
+                ("enter", "open code"),
                 ("n", "next"),
-                ("p", "previous"),
                 ("e", "edit"),
                 ("tab", "files"),
             ];
@@ -138,11 +188,13 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
         }
         (Tab::History, _, Focus::List) => vec![("enter", "open commit")],
         (Tab::History, _, Focus::Detail) => vec![
+            ("enter", "open code"),
             ("n", "next change"),
             ("b", "blame"),
             ("e", "edit"),
             ("tab", "commits"),
         ],
+        (Tab::Problems, ..) => app.problems.hints(),
         (Tab::Branches, ..) => vec![("enter", "switch"), ("N", "new branch")],
     }
 }

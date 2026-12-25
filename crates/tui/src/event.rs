@@ -1,7 +1,7 @@
 use knockon_client::ClientEvent;
 use ratatui::crossterm::event::KeyEvent;
 
-use crate::git::{Finished, Loaded};
+use crate::work::{Finished, Loaded};
 
 #[derive(Debug)]
 pub enum AppEvent {

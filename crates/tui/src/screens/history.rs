@@ -4,11 +4,11 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 use super::commits::Commits;
-use super::{Focus, halves};
+use super::{Focus, halves, open_code};
 use crate::effect::Effect;
-use crate::git::Look;
 use crate::theme::Theme;
 use crate::widgets::{Document, ListLook, Pane, Step, fill};
+use crate::work::Look;
 
 /// Commits of the current branch and what the selected one changed.
 #[derive(Debug, Default)]
@@ -30,6 +30,7 @@ impl History {
             (KeyCode::Tab | KeyCode::Esc | KeyCode::Left, Focus::Detail) => {
                 self.focus = Focus::List;
             }
+            (KeyCode::Enter, Focus::Detail) => return open_code(&self.pane),
             (KeyCode::Char('e'), Focus::Detail) => return self.open(),
             (KeyCode::Char('b'), Focus::Detail) => return self.blame(),
             (_, Focus::Detail) => self.pane.press(key),

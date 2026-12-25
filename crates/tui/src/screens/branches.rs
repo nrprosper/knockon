@@ -7,10 +7,10 @@ use ratatui::text::{Line, Span};
 use super::commits::Commits;
 use super::{Focus, halves};
 use crate::effect::Effect;
-use crate::git::{Action, Look};
 use crate::text::{age, printable};
 use crate::theme::Theme;
 use crate::widgets::{List, ListLook, Step, fill, note, padded, row};
+use crate::work::{Action, Look};
 
 /// Branches, and the recent commits of the selected one.
 #[derive(Debug, Default)]

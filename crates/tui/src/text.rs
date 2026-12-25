@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const TAB_WIDTH: usize = 4;
@@ -12,9 +13,9 @@ pub fn printable(bytes: &[u8]) -> String {
     let mut column = 0;
     for letter in String::from_utf8_lossy(bytes).chars() {
         if letter == '\t' {
-            let spaces = TAB_WIDTH - column % TAB_WIDTH;
-            text.extend(std::iter::repeat_n(' ', spaces));
-            column += spaces;
+            let end = next_tab_stop(column);
+            text.extend(std::iter::repeat_n(' ', end - column));
+            column = end;
             continue;
         }
         if letter == '\r' {
@@ -24,6 +25,10 @@ pub fn printable(bytes: &[u8]) -> String {
         column += 1;
     }
     text
+}
+
+pub fn next_tab_stop(column: usize) -> usize {
+    (column / TAB_WIDTH + 1) * TAB_WIDTH
 }
 
 pub fn now() -> i64 {
@@ -48,6 +53,16 @@ pub fn age(time: i64, now: i64) -> String {
         },
     };
     format!("{count}{unit}")
+}
+
+/// A path as people write it: from the project's folder, or from the package it belongs to.
+pub fn short_path(root: &Path, file: &Path) -> String {
+    let path = file.strip_prefix(root).unwrap_or(file);
+    let text = printable(path.as_os_str().as_encoded_bytes());
+    match text.rsplit_once("node_modules/") {
+        Some((_, package)) => package.to_owned(),
+        None => text,
+    }
 }
 
 pub fn count(number: usize, one: &str) -> String {
