@@ -8,8 +8,8 @@ use std::time::Duration;
 use knockon_client::{Client, ClientEvent, LaunchDaemon};
 use knockon_daemon::{Exit, Options, serve};
 use knockon_engine::{
-    Cancel, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems, Position,
-    Version,
+    Cancel, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems, Origin,
+    Position, Syntax, Version,
 };
 use knockon_protocol::{
     Confirmation, Endpoint, IndexState, Location, Problem, Response, ServerMessage, Symbol,
@@ -99,6 +99,27 @@ impl CodeEngine for FakeEngine {
         _: &Cancel,
     ) -> Result<Vec<Option<String>>, EngineError> {
         Ok(vec![None; places.len()])
+    }
+
+    fn syntax(
+        &self,
+        _: &Version,
+        files: &[PathBuf],
+        _: &Cancel,
+    ) -> Result<Vec<Option<Syntax>>, EngineError> {
+        Ok(files.iter().map(|_| None).collect())
+    }
+
+    fn origins(
+        &self,
+        _: &Version,
+        names: &[(PathBuf, Vec<u32>)],
+        _: &Cancel,
+    ) -> Result<Vec<Vec<Option<Origin>>>, EngineError> {
+        Ok(names
+            .iter()
+            .map(|(_, offsets)| vec![None; offsets.len()])
+            .collect())
     }
 
     fn sees(&self, _: &Path, _: &Path, _: &Cancel) -> Result<bool, EngineError> {

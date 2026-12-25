@@ -2,6 +2,8 @@
 
 use serde_json::Value;
 
+use crate::{Kind, RawNode, Syntax};
+
 // The layout of version 10, from `api/node/protocol.js` in the TypeScript package.
 const NODES_AT: usize = 40;
 const NODE_SIZE: usize = 28;
@@ -17,6 +19,7 @@ struct Node {
     kind: u32,
     start: u32,
     end: u32,
+    parent: u32,
 }
 
 impl Tree {
@@ -29,12 +32,26 @@ impl Tree {
         let first = number(NODES_AT)? as usize;
         let nodes = (first..bytes.len().saturating_sub(NODE_SIZE - 1)).step_by(NODE_SIZE);
         let nodes = nodes.map(|at| {
-            let (kind, start, end) = (number(at)?, number(at + 4)?, number(at + 8)?);
-            Some(Node { kind, start, end })
+            Some(Node {
+                kind: number(at)?,
+                start: number(at + 4)?,
+                end: number(at + 8)?,
+                parent: number(at + 16)?,
+            })
         });
         Some(Self {
             nodes: nodes.collect::<Option<_>>()?,
         })
+    }
+
+    pub fn with_text(self, text: &str) -> Syntax {
+        let nodes = self.nodes.into_iter().map(|node| RawNode {
+            kind: kind(node.kind),
+            start: node.start,
+            end: node.end,
+            parent: node.parent,
+        });
+        Syntax::new(text, nodes.collect())
     }
 
     /// The number of the smallest node at an offset.
@@ -47,6 +64,70 @@ impl Tree {
     pub fn span(&self, node: usize) -> Option<(u32, u32)> {
         let node = self.nodes.get(node)?;
         Some((node.start, node.end))
+    }
+}
+
+// The numbers of `SyntaxKind` in TypeScript 7.1.2. A test reads one of each.
+fn kind(number: u32) -> Kind {
+    match number {
+        LIST => Kind::List,
+        8 => Kind::Number,
+        10 | 14 => Kind::Text,
+        15 => Kind::TemplateStart,
+        16 | 17 => Kind::TemplateRest,
+        39 => Kind::Plus,
+        55 => Kind::And,
+        56 => Kind::Or,
+        57 => Kind::Question,
+        60 => Kind::IfNull,
+        79 => Kind::Name,
+        125 => Kind::Static,
+        167 => Kind::QualifiedName,
+        168 => Kind::ComputedName,
+        170 => Kind::Parameter,
+        171 => Kind::Decorator,
+        173 => Kind::Property,
+        175 => Kind::Method,
+        177 => Kind::Constructor,
+        178 => Kind::Getter,
+        184 => Kind::TypeName,
+        210 => Kind::Array,
+        211 => Kind::Object,
+        212 => Kind::Member,
+        213 => Kind::Element,
+        214 => Kind::Call,
+        215 => Kind::New,
+        217 => Kind::TypeCast,
+        218 => Kind::Brackets,
+        219 | 220 | 263 => Kind::Function,
+        224 => Kind::Await,
+        227 => Kind::Binary,
+        228 => Kind::Conditional,
+        229 => Kind::Template,
+        231 => Kind::Spread,
+        232 | 264 => Kind::Class,
+        234 => Kind::BaseType,
+        235 => Kind::As,
+        236 => Kind::NotNull,
+        239 => Kind::Satisfies,
+        240 => Kind::TemplatePart,
+        242 => Kind::Block,
+        244 => Kind::VariableStatement,
+        254 => Kind::Return,
+        261 => Kind::Variable,
+        262 => Kind::Variables,
+        267 => Kind::Enum,
+        273 => Kind::Import,
+        275 => Kind::ImportStar,
+        277 => Kind::ImportName,
+        279 => Kind::Export,
+        299 => Kind::Extends,
+        303 => Kind::Assignment,
+        304 => Kind::Shorthand,
+        305 => Kind::SpreadMember,
+        306 => Kind::EnumMember,
+        307 => Kind::File,
+        _ => Kind::Other,
     }
 }
 

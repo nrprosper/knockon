@@ -77,7 +77,7 @@ impl NativeEngine {
     }
 
     /// Makes a copy of a project in which some files are different. Nothing else sees it.
-    fn in_version<T>(
+    pub(super) fn in_version<T>(
         &self,
         version: &Version,
         config: &Path,
@@ -100,18 +100,20 @@ impl NativeEngine {
             "ensurePrograms": [config],
         });
         self.with_snapshot(config, |current| {
+            if version.texts.is_empty() && version.missing.is_empty() {
+                let project = project_of(current, config);
+                let names = json!({ "snapshot": current["snapshot"], "project": project });
+                return action(&mut Project::new(self, names, version, cancel));
+            }
             let params = json!({ "snapshot": current["snapshot"], "changes": changes });
             let copy = self.api.request("updateSnapshot", &params, cancel)?;
             // The copy only names the projects that became different.
             let project = project_of(&copy, config).or_else(|| project_of(current, config));
             let result = match project {
-                Some(project) => action(&mut Project {
-                    engine: self,
-                    names: json!({ "snapshot": copy["snapshot"], "project": project }),
-                    version,
-                    cancel,
-                    files: HashMap::new(),
-                }),
+                Some(project) => {
+                    let names = json!({ "snapshot": copy["snapshot"], "project": project });
+                    action(&mut Project::new(self, names, version, cancel))
+                }
                 None => Err(EngineError::Reported(format!(
                     "{} isn't loaded",
                     config.display()
@@ -132,7 +134,7 @@ pub fn project_of<'a>(snapshot: &'a Value, config: &Path) -> Option<&'a Value> {
 }
 
 /// One project in another version of the code.
-struct Project<'a> {
+pub(super) struct Project<'a> {
     engine: &'a NativeEngine,
     /// The snapshot and the project, which every question repeats.
     names: Value,
@@ -141,8 +143,23 @@ struct Project<'a> {
     files: HashMap<PathBuf, Option<(Tree, Offsets)>>,
 }
 
-impl Project<'_> {
-    fn ask(&self, method: &str, details: Value) -> Result<Value, EngineError> {
+impl<'a> Project<'a> {
+    fn new(
+        engine: &'a NativeEngine,
+        names: Value,
+        version: &'a Version,
+        cancel: &'a Cancel,
+    ) -> Self {
+        Self {
+            engine,
+            names,
+            version,
+            cancel,
+            files: HashMap::new(),
+        }
+    }
+
+    pub(super) fn ask(&self, method: &str, details: Value) -> Result<Value, EngineError> {
         let mut params = self.names.clone();
         if let (Value::Object(params), Value::Object(details)) = (&mut params, details) {
             params.extend(details);
@@ -222,7 +239,7 @@ impl Project<'_> {
 }
 
 /// Splits the name of a node into its number, its file and the path of that file.
-fn read_name(name: &str) -> Option<(usize, &str, &str)> {
+pub(super) fn read_name(name: &str) -> Option<(usize, &str, &str)> {
     let mut parts = name.splitn(4, '.');
     let (node, _, file, path) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     Some((node.parse().ok()?, file, path))

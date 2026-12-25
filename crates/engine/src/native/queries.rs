@@ -9,7 +9,7 @@ use super::versions::project_of;
 use super::{answers, declarations, description, problems, symbols, uri};
 use crate::{
     Cancel, ChangeKind, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems,
-    Position, Version,
+    Origin, Position, Syntax, Version,
 };
 
 impl CodeEngine for NativeEngine {
@@ -104,6 +104,24 @@ impl CodeEngine for NativeEngine {
         cancel: &Cancel,
     ) -> Result<Vec<Vec<Location>>, EngineError> {
         self.find_usages(version, places, among, cancel)
+    }
+
+    fn syntax(
+        &self,
+        version: &Version,
+        files: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Option<Syntax>>, EngineError> {
+        self.read_syntax(version, files, cancel)
+    }
+
+    fn origins(
+        &self,
+        version: &Version,
+        names: &[(PathBuf, Vec<u32>)],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Option<Origin>>>, EngineError> {
+        self.find_origins(version, names, cancel)
     }
 
     fn sees(&self, from: &Path, file: &Path, cancel: &Cancel) -> Result<bool, EngineError> {
