@@ -26,7 +26,7 @@ fn read(engine: &NativeEngine, version: &Version, file: PathBuf) -> Option<Arc<S
 
 const ONE_OF_EACH: &str = "\
 import d, { Get as G } from './a'; import * as star from './b'; export { d };
-interface I { sign(): void }
+interface I { sign(): void; has: T }
 @Dec('x') export class A extends B {
   @Dec() static p = 1; constructor(q: ns.Q) { super(); } get g() { return `t`; } m() {}
 }
@@ -48,7 +48,8 @@ fn every_kind_of_node_is_known_by_its_number() {
     holds(Kind::ImportName, "Get as G");
     holds(Kind::ImportClause, "d, { Get as G }");
     holds(Kind::ExportName, "d");
-    holds(Kind::MethodSignature, "sign(): void");
+    holds(Kind::MethodSignature, "sign(): void;");
+    holds(Kind::PropertySignature, "has: T");
     holds(Kind::Super, "super");
     holds(Kind::ImportStar, "* as star");
     holds(Kind::Export, "export { d };");

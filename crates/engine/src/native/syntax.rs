@@ -87,6 +87,7 @@ fn kind(number: u32) -> Kind {
         168 => Kind::ComputedName,
         170 => Kind::Parameter,
         171 => Kind::Decorator,
+        172 => Kind::PropertySignature,
         173 => Kind::Property,
         174 => Kind::MethodSignature,
         175 => Kind::Method,

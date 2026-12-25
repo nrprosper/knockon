@@ -19,6 +19,7 @@ pub enum Kind {
     Parameter,
     Decorator,
     Property,
+    PropertySignature,
     Method,
     MethodSignature,
     Constructor,
