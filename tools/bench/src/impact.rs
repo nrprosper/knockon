@@ -28,6 +28,10 @@ pub fn measure(project: &Path, report: &mut Report) -> io::Result<()> {
     let all = groups.iter().flat_map(|(_, symbols)| symbols);
     let bodies = all.filter_map(|symbol| Some((symbol, inside_body(symbol)?)));
     let bodies: Vec<_> = bodies.take(PER_GROUP).collect();
+    if let Some((symbol, text)) = bodies.first() {
+        let answer = ask_about(symbol, text, connection)?;
+        report.time("First impact after indexing", &[answer.complete], None);
+    }
     measure_group("only its body", &bodies, connection, report)?;
     let mut widest = None;
     for (name, symbols) in &groups {
@@ -54,12 +58,8 @@ fn measure_group(
     }
     let (mut first, mut complete, mut found) = (Vec::new(), Vec::new(), Vec::new());
     for (symbol, text) in edits {
-        let edited = Edited::new(&symbol.file, text)?;
-        connection.wait_for_change()?;
-        let answer = connection.ask(UNCOMMITTED)?;
-        drop(edited);
-        connection.wait_for_change()?;
-        found.push(describe(&answer));
+        let answer = ask_about(symbol, text, connection)?;
+        found.push(format!("{} {}", symbol.name, describe(&answer)));
         first.push(answer.first);
         complete.push(answer.complete);
     }
@@ -67,6 +67,15 @@ fn measure_group(
     report.time(&format!("Impact, {name}"), &complete, None);
     report.fact(&format!("Found, {name}"), found.join("; "));
     Ok(())
+}
+
+fn ask_about(symbol: &Symbol, text: &str, connection: &mut Connection) -> io::Result<Answer> {
+    let edited = Edited::new(&symbol.file, text)?;
+    connection.wait_for_change()?;
+    let answer = connection.ask(UNCOMMITTED)?;
+    drop(edited);
+    connection.wait_for_change()?;
+    Ok(answer)
 }
 
 fn describe(answer: &Answer) -> String {
