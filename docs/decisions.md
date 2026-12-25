@@ -2,6 +2,42 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: Agents can look, but not write
+
+**Decision.** No MCP tool writes a file or allows a project's code to run. Renames, moves and new parameters are previews, and come with the command that a person can run. That command asks for `y` and refuses when it isn't in a terminal. There is no `--yes`.
+
+**Why.** The promise is that files change only after a preview and the user's own yes. An agent must not give that yes.
+
+**Limit.** An agent that may run any command can open a terminal by itself and type `y`, just as it can edit files directly. What an agent may run is up to the agent's own settings.
+
+**Would change it:** agents that show the user a confirmation on behalf of a server. The protocol has a way for that, but not every agent supports it.
+
+## 2026-12-25: Answers wait for the latest edits
+
+**Problem.** An agent edits a file and asks right away what broke. The daemon hears about edits a little later, so the answer could be about the old file.
+
+**Decision.** Every question first asks the daemon to catch up. It creates an empty file of its own, and the system reports file changes in order, so everything before it has been seen too.
+
+**Why not a fixed pause.** It would be too short on a busy computer and wasted time on an idle one.
+
+**Evidence.** A test edits and asks 10 times in a row without a pause. Without this step it fails.
+
+## 2026-12-25: The MCP server is written by hand
+
+**Decision.** `crates/mcp` speaks JSON-RPC over standard input and output with `serde_json`, and adds no dependency.
+
+**Why.** It needs four methods and two notifications. A library would bring an async runtime and network code, which `deny.toml` bans.
+
+**Both kinds of clients.** The version of 2026-07-28 removed the handshake, but many agents still start with one. The server answers both.
+
+**Evidence.** Tests cover both kinds, cancelling, progress and bad input. Claude Code connected to it.
+
+## 2026-12-25: Three small crates for commands and agents
+
+**Decision.** `ask` finds symbols, collects pages and writes answers. `cli` and `mcp` only add how they are asked.
+
+**Why.** A person and an agent get the same words, and each rule about writing stands in one small place.
+
 ## 2026-12-25: Programs belong to the interface, not to the daemon
 
 **Decision.** Scripts, tests and shells are started by the window that shows them, and stop when it closes.

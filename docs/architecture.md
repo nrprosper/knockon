@@ -2,17 +2,17 @@
 
 ```
  knockon (one binary)
- ┌─────────────┐   Unix socket    ┌──────────────┐   JSON-RPC    ┌─────────────────┐
- │ tui, client │ ───────────────▶ │ daemon       │ ────────────▶ │ TypeScript 7.1  │
- │             │ ◀─────────────── │ one/project  │ ◀──────────── │ language server │
- └─────────────┘  versioned JSON  └──────────────┘               └─────────────────┘
+ ┌───────────────┐   Unix socket    ┌──────────────┐   JSON-RPC    ┌─────────────────┐
+ │ tui, cli, mcp │ ───────────────▶ │ daemon       │ ────────────▶ │ TypeScript 7.1  │
+ │ over client   │ ◀─────────────── │ one/project  │ ◀──────────── │ language server │
+ └───────────────┘  versioned JSON  └──────────────┘               └─────────────────┘
 ```
 
-The interface holds no code intelligence. It asks Git directly, so Git keeps working when the daemon doesn't. The daemon stays warm between sessions, so reopening a project is instant. The CLI and MCP server will use the same `client` crate and protocol.
+The interface holds no code intelligence. It asks Git directly, so Git keeps working when the daemon doesn't. The daemon stays warm between sessions, so reopening a project is instant. The commands and the MCP server use the same `client` crate and protocol.
 
 ## Crates
 
-`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon. `refactor` plans edits with `engine` and `git`, and is the only crate that writes project files. `run` depends on none of them. `tui` uses `git` and `run` directly. Only the `knockon` binary knows them all. A test enforces this.
+`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `ask` uses `client` too, and `cli` and `mcp` are built on `ask`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon. `refactor` plans edits with `engine` and `git`, and is the only crate that writes project files. `run` depends on none of them. `tui` uses `git` and `run` directly. Only the `knockon` binary knows them all. A test enforces this.
 
 ## Protocol
 
@@ -30,6 +30,7 @@ The interface holds no code intelligence. It asks Git directly, so Git keeps wor
 - **Crash-safe.** The lock disappears with the process, so the next daemon replaces a stale socket.
 - **Replaced after an update.** A newer client stops an older daemon and starts its own, unless another window still uses it.
 - **Idle exit** after 30 minutes without clients. `KNOCKON_IDLE_MINUTES` changes this.
+- **Latest edits.** Since version 1.6, `Sync` answers once every edit made before it has reached the engine. The daemon creates an empty file in its own folder, which the system reports after everything that was written earlier.
 - **File watching** covers the project's own folders. It skips `node_modules`, build output and hidden folders, and passes on changes after 30 ms of quiet, or 300 ms when changes keep coming. It also watches Git's branch, index and refs.
 
 ## Engine
@@ -102,6 +103,21 @@ The `run` crate finds what a project can run, and runs it. The interface uses it
 - **Places** such as `src/users.ts:12:5` are found in the output when the user asks for the next one. Only files of the project count.
 
 **Not possible yet:** a program that detaches itself on purpose isn't followed, hooks such as `pretest` don't run before a single test, and the mouse isn't passed on.
+
+## Commands and agents
+
+The `ask` crate turns a question into a whole answer. `cli` prints it, and `mcp` hands it to a coding agent.
+
+1. **Connect.** Each question has a connection of its own, so an agent that waits keeps no daemon alive.
+2. **Sync.** Every question first waits for the latest edits. If that fails, there is no answer instead of an old one.
+3. **Find the symbol.** `UsersService.findOne`, `FILE:NAME`, `FILE:LINE:NAME` and `FILE:LINE:COLUMN` all work. When a name fits several symbols, the answer lists them. Paths outside the project are refused.
+4. **Answer** as text grouped by file, or as JSON with paths from the project's root. Control characters are left out of the text.
+
+**Commands** exit with 1 when something is broken or was not written, and with 2 when there is no answer. In a hook of `git commit --all` or `git commit FILE`, Git keeps the staged files in a temporary index that the daemon can't see. `impact --staged` then checks every uncommitted edit and says so.
+
+**The MCP server** reads one JSON message per line and runs calls at the same time. It speaks version 2026-07-28, where each request stands alone, and 2025-11-25 and 2025-06-18, which start with a handshake. Calls can be cancelled and report progress while the project is read. Lists stop at 200 rows and say how many are left.
+
+**Nothing here writes for an agent.** `mcp` never sends `Apply` or `SetTrust`. `cli` sends `Apply` only after a `y` from a terminal.
 
 ## The project's own TypeScript
 

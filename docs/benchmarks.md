@@ -81,6 +81,24 @@ Letters are typed into a shell inside knockon, and timed until the shell's answe
 - Groups are chosen by how often a name appears in the text. A very common name can still have few real usages.
 - Neither cold index nor memory has a target yet. Suggested limits for a repo this size: **20 s** and **4 GB**.
 
+## Commands and agents on a large monorepo
+
+`novu` again, with a warm daemon. A command is timed from its start until it has ended. An agent's call is timed from its request until the answer. Each includes waiting for the latest edits and finding the symbol. 8 symbols per group, asked 10 times.
+
+| Measure | p50 | p95 | Worst | Limit | Result |
+|---|---|---|---|---|---|
+| Command, usages, rare names | 24.3 ms | 74.1 ms | 125.4 ms | 200 ms | pass |
+| Command, usages, common names | 52.2 ms | 82.1 ms | 192.3 ms | 200 ms | pass |
+| Command, usages, very common names | 15.2 ms | 29.7 ms | 34.5 ms | 200 ms | pass |
+| Agent, usages, rare names | 21.8 ms | 72.3 ms | 100.4 ms | 200 ms | pass |
+| Agent, usages, common names | 49.2 ms | 82.9 ms | 192.1 ms | 200 ms | pass |
+| Agent, usages, very common names | 13.3 ms | 25.6 ms | 29.1 ms | 200 ms | pass |
+| Agent, outline of a file | 5.7 ms | 10.4 ms | 11.6 ms | - | - |
+
+- **The first question** starts the daemon, which takes about 12 s on this project. Agents get progress meanwhile.
+- **Worst cases** come close to the limit. In an earlier run, one call of 80 took 299 ms.
+- **Memory** of the agent's server is 6 MB. The daemon is shared with the interface.
+
 ## Search and type errors on a large monorepo
 
 The same repository, with 119 symbols picked in the same way. Each one is searched by its first four letters and by its full name.
@@ -216,6 +234,15 @@ Each was broken on purpose:
 | Programs that ask for the cursor get no answer | A terminal test fails |
 | Letters typed before the shell is there are lost | An interface test fails. It was written because the first try went unnoticed |
 | Unreadable colours allowed | A theme test fails |
+| Answers that don't wait for the latest edit | An agent test fails. It was made stricter because the first try went unnoticed |
+| Any typed answer taken as a yes | A command test fails |
+| Answers to calls that were cancelled | An agent test fails |
+| Work that goes on after the agent has left | An agent test fails. It was written because the first try went unnoticed |
+| Files outside the project allowed | An agent test and a command test fail |
+| A name with several meanings answered with the first one | A command test fails |
+| Broken edits that exit with 0 | Two command tests fail |
+| Commit hook that only sees the usual index | A test with a real hook fails |
+| New daemon that gives up while the old one stops | A daemon test fails |
 | Engine that opens a network socket | `check-promises.sh` fails |
 | Engine that edits a project file | `check-promises.sh` fails |
 | Version that indexed only part of a monorepo | Fails: "had 1 usages, then 5" |
@@ -228,6 +255,7 @@ target/release/knockon-bench ui target/nest-sample
 target/release/knockon-bench git <git root>
 target/release/knockon-bench run <git root>
 target/release/knockon-bench usages <git root>
+target/release/knockon-bench agents <git root>
 target/release/knockon-bench code <git root>
 target/release/knockon-bench impact <git root>     # only on a project without changes
 target/release/knockon-bench nest <git root>       # the same
