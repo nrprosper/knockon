@@ -104,7 +104,7 @@ impl Session {
         }
     }
 
-    /// Waits for text, wherever it is drawn. Terminals skip blanks that are already there.
+    /// Waits for text, wherever it is drawn. Letters that are already there are skipped.
     fn wait_for(&mut self, text: &str) {
         let wanted = text.replace(' ', "");
         let deadline = Instant::now() + WAIT;
@@ -225,7 +225,7 @@ fn shows_what_an_edit_breaks_before_the_commit() {
     session.wait_for("ready");
     let project = session.commit();
     session.press("5");
-    session.wait_for("No code has changed");
+    session.wait_for("the last commit");
     fs::write(
         project.join("price.ts"),
         price.replace("count: number", "count: string"),
