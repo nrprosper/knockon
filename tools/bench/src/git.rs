@@ -55,7 +55,7 @@ fn redraws(project: &Path, before: &[&str], keys: &[&str]) -> io::Result<Vec<Dur
     let mut samples = Vec::with_capacity(PRESSES);
     for key in keys.iter().cycle().take(PRESSES) {
         let pressed: Instant = terminal.press(key)?;
-        samples.push(terminal.frame_with("")? - pressed);
+        samples.push(terminal.next_frame()? - pressed);
         // Moving in the history also loads a commit, which draws again.
         terminal.settle(Duration::from_millis(40));
     }

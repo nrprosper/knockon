@@ -88,6 +88,10 @@ impl Terminal {
         self.frame_with_any(&[text])
     }
 
+    pub fn next_frame(&mut self) -> io::Result<Instant> {
+        self.frame_with_any(&["\x1b"])
+    }
+
     pub fn frame_with_any(&mut self, texts: &[&str]) -> io::Result<Instant> {
         let deadline = Instant::now() + TIMEOUT;
         let mut arrived = Instant::now();
