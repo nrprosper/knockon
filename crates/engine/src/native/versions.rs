@@ -2,50 +2,19 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use knockon_protocol::{Location, Problem};
 use serde_json::{Value, json};
 
 use super::answers::items;
-use super::declarations::{self, language};
 use super::engine::NativeEngine;
 use super::syntax::{Offsets, Tree};
-use crate::{Cancel, Declaration, EngineError, Position, Version};
+use crate::{Cancel, EngineError, Position, Version};
 
 /// `NoTruncation`, because two long types can differ at the end.
 const WHOLE_TYPE: u32 = 1;
 
 impl NativeEngine {
-    pub(super) fn read_texts(
-        &self,
-        texts: &[(&Path, &str)],
-        cancel: &Cancel,
-    ) -> Result<Vec<Vec<Declaration>>, EngineError> {
-        let documents: Vec<_> = texts.iter().map(|_| json!({ "uri": new_name() })).collect();
-        // Opened together, because the server then prepares them all at once.
-        for (document, (file, text)) in documents.iter().zip(texts) {
-            let mut document = document.clone();
-            document["languageId"] = json!(language(file));
-            document["version"] = json!(1);
-            document["text"] = json!(text);
-            let opened = json!({ "textDocument": document });
-            self.server.notify("textDocument/didOpen", &opened)?;
-        }
-        let found = documents.iter().zip(texts).map(|(document, (_, text))| {
-            let params = json!({ "textDocument": document });
-            let method = "textDocument/documentSymbol";
-            let found = self.server.request(method, &params, cancel)?;
-            Ok(declarations::read(&found, text))
-        });
-        let found: Result<Vec<_>, EngineError> = found.collect();
-        for document in documents {
-            let closed = json!({ "textDocument": document });
-            self.server.notify("textDocument/didClose", &closed)?;
-        }
-        found
-    }
-
     pub(super) fn check_version(
         &self,
         version: &Version,
@@ -257,11 +226,4 @@ fn read_name(name: &str) -> Option<(usize, &str, &str)> {
     let mut parts = name.splitn(4, '.');
     let (node, _, file, path) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
     Some((node.parse().ok()?, file, path))
-}
-
-// Not a path, so such a text never shows up among the files of the project.
-fn new_name() -> String {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    format!("untitled:knockon-{number}")
 }

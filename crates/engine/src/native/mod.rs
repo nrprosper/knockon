@@ -12,6 +12,7 @@ mod problems;
 mod projects;
 mod queries;
 mod rpc;
+mod scratch;
 mod symbols;
 mod syntax;
 mod uri;

@@ -11,6 +11,7 @@ use super::config::{ConfigChain, Files, project_typescript};
 use super::ownership;
 use super::projects::find_configs;
 use super::rpc::Rpc;
+use super::scratch::Scratch;
 use super::uri;
 use crate::{Cancel, ChangeKind, EngineError, FileChange, OnProgress};
 
@@ -23,6 +24,7 @@ pub struct NativeEngine {
     adjusted: Mutex<HashMap<PathBuf, Adjusted>>,
     shortened: Mutex<HashMap<PathBuf, Vec<PathBuf>>>,
     pub(super) files: u32,
+    pub(super) scratch: Scratch,
 }
 
 #[derive(Default)]
@@ -64,7 +66,9 @@ impl NativeEngine {
             adjusted: Mutex::default(),
             shortened: Mutex::default(),
             files: 0,
+            scratch: Scratch::default(),
         };
+        engine.scratch.prepare(&engine.server)?;
         engine.files = engine.load_projects(on_progress)?;
         Ok(engine)
     }
@@ -86,8 +90,11 @@ impl NativeEngine {
             })?;
         }
         on_progress(total, total);
-        // The server also lists the configs we opened, but those aren't code.
-        files.retain(|file| !self.is_adjusted(Path::new(file)));
+        // The server also lists what we opened: configs, and a scratch document without a real path.
+        files.retain(|file| {
+            let file = Path::new(file);
+            file.is_absolute() && !self.is_adjusted(file)
+        });
         Ok(count(files.len()))
     }
 
@@ -319,7 +326,7 @@ fn file_names(snapshot: &Value) -> impl Iterator<Item = String> + '_ {
         .map(str::to_owned)
 }
 
-fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

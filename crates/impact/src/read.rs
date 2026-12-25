@@ -20,7 +20,6 @@ pub fn read(
     let mut texts: Vec<(&Path, &str)> = Vec::new();
     for edit in &edits.files {
         let path = root.join(&edit.path);
-        let differs = now.is_some_and(|now| now.texts.contains_key(&path));
         let mut file = EditedFile {
             old_path: edit.old_path.as_ref().map(|path| root.join(path)),
             replaced: edit.replaced.clone(),
@@ -29,21 +28,20 @@ pub fn read(
         if let Some(old) = &edit.old {
             texts.push((edit.old_path.as_ref().unwrap_or(&edit.path), old));
         }
+        // Reading the text is faster than asking for a file that just changed.
         if let Some(new) = &edit.new {
-            let on_disk = if path.is_file() {
+            texts.push((&edit.path, new));
+        }
+        if edit.new.is_some() && now.is_some_and(|now| now.texts.contains_key(&path)) {
+            let text = std::fs::read(&path).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text).into_owned();
+            let declarations = if path.is_file() {
                 engine.declarations(&path, cancel)?
             } else {
                 Vec::new()
             };
-            if differs {
-                texts.push((&edit.path, new));
-                let text = std::fs::read(&path).unwrap_or_default();
-                let text = String::from_utf8_lossy(&text).into_owned();
-                file.disk = Some(Source::new(text, on_disk));
-                file.unstaged = repository.unstaged_lines(&edit.path)?;
-            } else {
-                file.new = Some(Source::new(new.clone(), on_disk));
-            }
+            file.disk = Some(Source::new(text, declarations));
+            file.unstaged = repository.unstaged_lines(&edit.path)?;
         }
         file.path = path;
         files.push(file);
@@ -53,7 +51,7 @@ pub fn read(
         if let Some(old) = &edit.old {
             file.old = Some(Source::new(old.clone(), found.next().unwrap_or_default()));
         }
-        if let (Some(new), None) = (&edit.new, &file.new) {
+        if let Some(new) = &edit.new {
             file.new = Some(Source::new(new.clone(), found.next().unwrap_or_default()));
         }
     }

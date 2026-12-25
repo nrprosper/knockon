@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use knockon_protocol::{OutlineSymbol, SymbolKind};
 use serde_json::Value;
 
@@ -75,15 +73,5 @@ fn role(call: &str) -> Role {
         Role::Test
     } else {
         Role::Callback
-    }
-}
-
-/// How the server calls the language of a file.
-pub fn language(file: &Path) -> &'static str {
-    match file.extension().and_then(|extension| extension.to_str()) {
-        Some("tsx") => "typescriptreact",
-        Some("jsx") => "javascriptreact",
-        Some("js" | "mjs" | "cjs") => "javascript",
-        _ => "typescript",
     }
 }

@@ -53,6 +53,8 @@ fn texts_are_read_without_becoming_part_of_the_project() {
     let found = engine.declarations_in(&texts, &Cancel::default()).unwrap();
     assert_eq!(named(&found[0], "gone").lines, 2..3);
     assert_eq!(named(&found[1], "View").lines, 1..2);
+    let again = engine.declarations_in(&texts[1..], &Cancel::default());
+    assert_eq!(named(&again.unwrap()[0], "View").lines, 1..2);
     let symbols = engine.symbols("GoneClass", &Cancel::default()).unwrap();
     assert!(symbols.symbols.is_empty());
 }

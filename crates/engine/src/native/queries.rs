@@ -84,7 +84,7 @@ impl CodeEngine for NativeEngine {
         texts: &[(&Path, &str)],
         cancel: &Cancel,
     ) -> Result<Vec<Vec<Declaration>>, EngineError> {
-        self.read_texts(texts, cancel)
+        self.scratch.read(&self.server, texts, cancel)
     }
 
     fn problems_in(
