@@ -14,7 +14,7 @@ use crate::report::Report;
 use crate::usages::stop_daemon;
 
 const FIRST_FRAME_MS: f64 = 50.0;
-const REDRAW_MS: f64 = 16.0;
+pub const REDRAW_MS: f64 = 16.0;
 const STARTS: usize = 40;
 const PRESSES: usize = 200;
 
@@ -73,7 +73,7 @@ fn redraws(project: &Path, behaviour: Behaviour) -> io::Result<Vec<Duration>> {
     Ok(samples)
 }
 
-fn command(binary: &Path, project: &Path, runtime: &Runtime) -> Command {
+pub fn command(binary: &Path, project: &Path, runtime: &Runtime) -> Command {
     let mut command = Command::new(binary);
     command.arg(project).env("XDG_RUNTIME_DIR", &runtime.0);
     command

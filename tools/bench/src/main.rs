@@ -1,6 +1,7 @@
 //! Measures the performance targets against the real binary.
 
 mod fake_daemon;
+mod git;
 mod interface;
 mod memory;
 mod pty;
@@ -14,7 +15,7 @@ use std::{env, io};
 
 use report::Report;
 
-const HELP: &str = "Usage: knockon-bench <ui | usages> <PROJECT> [--json FILE]";
+const HELP: &str = "Usage: knockon-bench <ui | git | usages> <PROJECT> [--json FILE]";
 
 fn main() -> ExitCode {
     match run() {
@@ -43,6 +44,7 @@ fn run() -> io::Result<bool> {
     let mut report = Report::default();
     match what.as_str() {
         "ui" => interface::measure(&project, &mut report)?,
+        "git" => git::measure(&project, &mut report)?,
         "usages" => usages::measure(&project, &mut report)?,
         _ => return Err(io::Error::other(HELP)),
     }
