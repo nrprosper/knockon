@@ -3,6 +3,7 @@
 mod blame;
 mod branch;
 mod commit;
+mod copy;
 mod diff;
 mod edits;
 mod error;
@@ -12,9 +13,11 @@ mod patch;
 mod repository;
 mod search;
 mod status;
+mod whole;
 
 pub use blame::{Blame, BlameCommit, BlameLine};
 pub use branch::{Branch, Place, Tracking};
+pub use copy::Copy;
 pub use diff::Side;
 pub use edits::{Edit, Edits, Replaced, Scope};
 pub use error::GitError;

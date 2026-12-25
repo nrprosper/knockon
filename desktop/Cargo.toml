@@ -1,0 +1,47 @@
+# A workspace of its own, because the window toolkit brings packages that knockon itself doesn't allow.
+[workspace]
+
+[package]
+name = "knockon-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+# Lets a script drive the window, for screenshots and measurements. Never in a release.
+driver = ["gpui-kit/driver-in-release"]
+# Prints how long things take, for examples/measure.rs.
+measure = ["gpui-kit/profiler"]
+
+[dependencies]
+agent-client-protocol = { version = "=5.10.0", features = ["process"] }
+gpui-kit = { version = "=1.1.0", features = ["tree-sitter-typescript", "tree-sitter-tsx"] }
+knockon-ask = { path = "../crates/ask" }
+knockon-client = { path = "../crates/client" }
+knockon-git = { path = "../crates/git" }
+knockon-protocol = { path = "../crates/protocol" }
+
+[dev-dependencies]
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }
+serde_json = "=1.0.157"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+debug = false
