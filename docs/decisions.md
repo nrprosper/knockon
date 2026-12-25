@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: Git never guesses who commits
+
+**Problem.** Without an email address in its settings, Git makes one from the name of the computer. For that it may ask a DNS server, which breaks the promise of no network calls. CI found this.
+
+**Decision.** knockon tells Git to use only configured addresses. A commit without one is refused, and Git explains how to set it. Switching a branch still works, and Git's own log of it says `unknown`.
+
+**Cost.** Whoever relied on a guessed address has to set one.
+
 ## 2026-12-25: Agents can look, but not write
 
 **Decision.** No MCP tool writes a file or allows a project's code to run. Renames, moves and new parameters are previews, and come with the command that a person can run. That command asks for `y` and refuses when it isn't in a terminal. There is no `--yes`.

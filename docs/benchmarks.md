@@ -243,6 +243,7 @@ Each was broken on purpose:
 | Broken edits that exit with 0 | Two command tests fail |
 | Commit hook that only sees the usual index | A test with a real hook fails |
 | New daemon that gives up while the old one stops | A daemon test fails |
+| Git allowed to guess an address | A test of the `git` crate fails |
 | Engine that opens a network socket | `check-promises.sh` fails |
 | Engine that edits a project file | `check-promises.sh` fails |
 | Version that indexed only part of a monorepo | Fails: "had 1 usages, then 5" |
