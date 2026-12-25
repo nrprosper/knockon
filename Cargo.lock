@@ -686,6 +686,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "knockon-run"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "knockon-tui"
 version = "0.1.0"
 dependencies = [

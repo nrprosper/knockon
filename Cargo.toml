@@ -19,6 +19,7 @@ knockon-impact = { path = "crates/impact" }
 knockon-nest = { path = "crates/nest" }
 knockon-protocol = { path = "crates/protocol" }
 knockon-refactor = { path = "crates/refactor" }
+knockon-run = { path = "crates/run" }
 knockon-tui = { path = "crates/tui" }
 
 insta = "=1.49.0"
