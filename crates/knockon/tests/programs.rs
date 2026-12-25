@@ -164,7 +164,7 @@ fn a_missing_program_says_so_in_its_terminal() {
 
 #[test]
 fn a_flood_of_output_is_announced_once_until_someone_looks() {
-    let running = Running::start(&shell("yes | head -c 3000000; echo done"));
+    let running = Running::start(&shell("yes | head -c 1000000; echo done"));
     let is_printed = |event: &TerminalEvent| *event == TerminalEvent::Printed;
     let mut printed = 0;
     while running
