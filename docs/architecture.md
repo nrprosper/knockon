@@ -35,6 +35,7 @@ The interface holds no code intelligence. The daemon stays warm between sessions
 `CodeEngine` is the only thing the daemon knows about TypeScript. The native adapter starts the language server, then opens its API session to load every project.
 
 - **Adjusted configs.** TypeScript 7 rejects `baseUrl` and changed defaults that 5.x projects rely on. The adapter gives the server a corrected copy of `tsconfig.json` in memory, and the file on disk stays as it is.
+- **Each file once.** A root config that would take every package's files keeps only those that no package owns.
 - **No downloads.** By default the server runs `npm install` to fetch type packages. A setting turns this off, and an empty `PATH` makes it impossible.
 
 ## Interface
