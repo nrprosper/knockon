@@ -37,14 +37,18 @@ pub fn measure(project: &Path, report: &mut Report) -> io::Result<()> {
     let (_, first, _) = connection.usages(&groups[0].1[0])?;
     report.time("First query after indexing", &[first], None);
     for (name, symbols) in &groups {
-        let mut most = 0;
+        let mut totals = Vec::new();
         for symbol in symbols {
-            most = most.max(connection.usages(symbol)?.2);
+            totals.push(connection.usages(symbol)?.2);
         }
         let (mut first_page, mut complete) = (Vec::new(), Vec::new());
         for _ in 0..ROUNDS {
-            for symbol in symbols {
-                let (page, all, _) = connection.usages(symbol)?;
+            for (symbol, total) in symbols.iter().zip(&totals) {
+                let (page, all, found) = connection.usages(symbol)?;
+                if found != *total {
+                    let place = format!("{}:{}", symbol.file.display(), symbol.line);
+                    report.fail(format!("{place} had {total} usages, then {found}"));
+                }
                 first_page.push(page);
                 complete.push(all);
             }
@@ -55,7 +59,10 @@ pub fn measure(project: &Path, report: &mut Report) -> io::Result<()> {
             &complete,
             Some(USAGES_MS),
         );
-        report.fact(&format!("Most usages, {name}"), most);
+        report.fact(
+            &format!("Most usages, {name}"),
+            totals.iter().max().unwrap_or(&0),
+        );
     }
 
     thread::sleep(Duration::from_secs(2));

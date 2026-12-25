@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 pub struct Report {
     timings: Vec<Timing>,
     facts: Vec<(String, String)>,
+    failures: Vec<String>,
 }
 
 struct Timing {
@@ -48,8 +49,12 @@ impl Report {
         self.facts.push((name.to_owned(), value.to_string()));
     }
 
+    pub fn fail(&mut self, reason: String) {
+        self.failures.push(reason);
+    }
+
     pub fn passed(&self) -> bool {
-        self.timings.iter().all(|timing| timing.verdict() != "MISS")
+        self.failures.is_empty() && self.timings.iter().all(|timing| timing.verdict() != "MISS")
     }
 
     pub fn print(&self) {
@@ -72,6 +77,9 @@ impl Report {
         }
         for (name, value) in &self.facts {
             println!("{name}: {value}");
+        }
+        for reason in &self.failures {
+            println!("FAILED: {reason}");
         }
     }
 
