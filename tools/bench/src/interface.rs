@@ -8,10 +8,10 @@ use knockon_protocol::Endpoint;
 use rustix::fs::{Advice, fadvise};
 
 use crate::binary;
+use crate::connection::stop_daemon;
 use crate::fake_daemon::{self, Behaviour};
 use crate::pty::Terminal;
 use crate::report::Report;
-use crate::usages::stop_daemon;
 
 const FIRST_FRAME_MS: f64 = 50.0;
 pub const REDRAW_MS: f64 = 16.0;

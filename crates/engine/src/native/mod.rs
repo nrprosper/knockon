@@ -1,10 +1,17 @@
 //! The native TypeScript 7 language server.
 
+mod answers;
+mod compiler;
 mod config;
+mod confirm;
+mod description;
 mod engine;
 mod ownership;
+mod problems;
 mod projects;
+mod queries;
 mod rpc;
+mod symbols;
 mod uri;
 
 pub use engine::NativeEngine;

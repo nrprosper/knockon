@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+mod replace;
 mod support;
 
 use std::io::{Read, Write};
@@ -312,6 +313,7 @@ fn an_edit_made_while_indexing_reaches_the_engine() {
     let changes = engine.changes.clone();
     let file = project.root.join("a.ts");
     let options = Options {
+        trust_file: project.trust_file(),
         root: project.root.clone(),
         endpoint: project.endpoint.clone(),
         idle_timeout: LONG,
@@ -356,4 +358,98 @@ fn an_older_client_only_hears_what_it_knows() {
     let heard = String::from_utf8_lossy(&heard);
     assert!(heard.contains("welcome") && heard.contains("ready"));
     assert!(!heard.contains("workspaceChanged"));
+}
+
+fn ask(id: u64, query: Query) -> ClientMessage {
+    ClientMessage::Request { id, query }
+}
+
+#[test]
+fn checks_files_one_by_one_and_says_how_far_it_is() {
+    let project = Project::new();
+    project.serve(FakeEngine::default(), LONG);
+    let connection = project.connect();
+    connection.wait_until_ready();
+    let files = vec!["/a.ts".into(), "/b.ts".into()];
+    connection.client.send(ask(1, Query::Problems { files }));
+    for (checked, last) in [(1, false), (2, true)] {
+        let (1, Response::Problems(page)) = connection.response() else {
+            panic!("unexpected answer")
+        };
+        assert_eq!(page.problems.len(), 1);
+        assert_eq!((page.checked, page.total, page.last), (checked, 2, last));
+    }
+
+    let files = Vec::new();
+    connection.client.send(ask(2, Query::Problems { files }));
+    let (2, Response::Problems(page)) = connection.response() else {
+        panic!("unexpected answer")
+    };
+    assert!(page.last);
+}
+
+#[test]
+fn the_projects_own_typescript_runs_only_when_the_user_allows_it() {
+    let project = Project::new();
+    project.serve(FakeEngine::default(), LONG);
+    let connection = project.connect();
+    connection.wait_until_ready();
+    let files = || vec!["/a.ts".into()];
+    let answer = |id, query| {
+        connection.client.send(ask(id, query));
+        connection.response().1
+    };
+    let is_refused = |response| matches!(response, Response::Failed(failure) if failure.error == ErrorKind::NotAllowed);
+    let trust = |is_allowed| Response::Trust {
+        typescript: Some("5.9.3".to_owned()),
+        is_allowed,
+    };
+
+    assert!(is_refused(answer(1, Query::Confirm { files: files() })));
+    assert_eq!(answer(2, Query::Trust), trust(None));
+    let refuse = Query::SetTrust { is_allowed: false };
+    assert_eq!(answer(3, refuse), trust(Some(false)));
+    assert!(is_refused(answer(4, Query::Confirm { files: files() })));
+
+    let allow = Query::SetTrust { is_allowed: true };
+    assert_eq!(answer(5, allow), trust(Some(true)));
+    let Response::Confirmed(confirmed) = answer(6, Query::Confirm { files: files() }) else {
+        panic!("unexpected answer")
+    };
+    assert_eq!(confirmed.files, files());
+    assert_eq!(
+        std::fs::read_to_string(project.trust_file()).unwrap(),
+        "allowed\n"
+    );
+}
+
+#[test]
+fn a_query_from_the_future_gets_an_answer() {
+    let project = Project::new();
+    project.serve(FakeEngine::default(), LONG);
+    project.connect().wait_until_ready();
+    let mut stream = UnixStream::connect(&project.endpoint.socket).unwrap();
+    let hello = r#"{"type":"hello","version":{"major":1,"minor":99},"client":"new"}"#;
+    let query = r#"{"type":"request","id":4,"query":{"kind":"timeTravel","year":1985}}"#;
+    for text in [hello, query] {
+        let length = u32::try_from(text.len()).unwrap();
+        stream.write_all(&length.to_be_bytes()).unwrap();
+        stream.write_all(text.as_bytes()).unwrap();
+    }
+    stream.set_read_timeout(Some(WAIT)).unwrap();
+    let mut decoder = FrameDecoder::default();
+    let mut buffer = [0; 4096];
+    loop {
+        if let Some(message) = decoder.decode::<ServerMessage>().unwrap() {
+            if let ServerMessage::Response { id, response } = message {
+                assert_eq!(id, 4);
+                assert!(matches!(response, Response::Failed(_)));
+                return;
+            }
+            continue;
+        }
+        let read = stream.read(&mut buffer).unwrap();
+        assert!(read > 0, "the daemon hung up");
+        decoder.push(&buffer[..read]);
+    }
 }

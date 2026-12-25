@@ -4,12 +4,13 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use knockon_engine::{CodeEngine, EngineError, OnProgress};
+use knockon_engine::{Cancel, CodeEngine, EngineError, OnProgress};
 use knockon_protocol::{Endpoint, IndexState};
 
 use crate::lifecycle::{Claim, is_same_user};
 use crate::session;
 use crate::state::Shared;
+use crate::trust::Trust;
 use crate::watcher::ProjectWatcher;
 
 const TICK: Duration = Duration::from_millis(5);
@@ -18,6 +19,8 @@ pub struct Options {
     pub root: PathBuf,
     pub endpoint: Endpoint,
     pub idle_timeout: Duration,
+    /// Where the user's answer about running the project's own TypeScript is kept.
+    pub trust_file: PathBuf,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -36,7 +39,7 @@ where
         return Ok(Exit::AlreadyRunning);
     };
     claim.listener.set_nonblocking(true)?;
-    let shared = Arc::new(Shared::new());
+    let shared = Arc::new(Shared::new(Trust::new(options.trust_file.clone())));
     start_indexing(&shared, options.root.clone(), start_engine);
 
     loop {
@@ -84,9 +87,11 @@ where
         match start_engine(on_progress) {
             Ok(engine) => {
                 let files = engine.file_count();
-                shared.set_engine(engine);
+                shared.set_engine(Arc::clone(&engine));
                 let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                 shared.set_index(IndexState::Ready { files, millis });
+                // The first symbol search has to read every file, so it runs before anyone waits.
+                let _ = engine.symbols("a", &Cancel::default());
             }
             Err(error) => shared.set_index(IndexState::Failed {
                 reason: error.to_string(),

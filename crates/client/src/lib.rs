@@ -4,4 +4,4 @@ mod connection;
 mod runtime;
 
 pub use connection::{Client, ClientEvent, LaunchDaemon};
-pub use runtime::runtime_directory;
+pub use runtime::{runtime_directory, state_directory};

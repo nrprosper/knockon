@@ -4,7 +4,7 @@ use std::thread;
 use knockon_git::Repository;
 
 use crate::event::AppEvent;
-use crate::git::{Action, Finished, Loaded, Look};
+use crate::work::{Action, Finished, Loaded, Look};
 
 /// Runs Git on background threads, so the interface never waits for it.
 pub struct Jobs {

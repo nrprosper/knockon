@@ -1,0 +1,18 @@
+---
+source: crates/tui/src/tests/code.rs
+expression: "user.screen(100, 14)"
+---
+" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1                      shop  main   ready "
+" Find file  users:2                                                                         2 files "
+" users.ts  src                                src/users.ts                                          "
+"                                              1  export class Users {                               "
+"                                              2    find(id: number): User {                         "
+"                                              3      return this.all[id];                           "
+"                                              4    }                                                "
+"                                              5  }                                                  "
+"                                                                                                    "
+"                                                                                                    "
+"                                                                                                    "
+"                                                                                                    "
+"                                                                                                    "
+" enter open   tab symbols   esc close                                                               "

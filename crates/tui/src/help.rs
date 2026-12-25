@@ -1,0 +1,79 @@
+//! The keys behind `?`: those of the current screen, then those that work everywhere.
+
+use crate::app::{App, Page, Tab};
+
+pub type Keys = &'static [(&'static str, &'static str)];
+
+pub const EVERYWHERE: Keys = &[
+    ("f s", "find a file, find a symbol"),
+    ("1-4", "changes, history, branches, problems"),
+    ("j k", "move, also with the arrow keys"),
+    ("g G", "first and last, ctrl+d and ctrl+u by half a page"),
+    ("r q", "refresh, quit"),
+];
+
+const CHANGES: Keys = &[
+    ("space", "stage or unstage a file, section or hunk"),
+    ("a u", "stage all, unstage all"),
+    ("c C", "commit, or write the message in your editor"),
+    ("tab", "between the files and the diff"),
+    ("enter", "open the code at a line of the diff"),
+    ("n p", "next and previous change in a diff"),
+    ("H L", "scroll sideways"),
+    ("e b", "open in your editor, who changed each line"),
+];
+
+const HISTORY: Keys = &[
+    ("tab", "between the commits and the diff"),
+    ("enter", "open the code at a line of the diff"),
+    ("n p", "next and previous change in a diff"),
+    ("H L", "scroll sideways"),
+    ("e b", "open in your editor, who changed each line"),
+];
+
+const BRANCHES: Keys = &[
+    ("enter", "switch, after showing which files change"),
+    ("N", "new branch"),
+];
+
+const PROBLEMS: Keys = &[
+    ("a", "check the whole project, or only your changes"),
+    ("enter", "open the code"),
+    ("e", "open in your editor"),
+    ("t", "let the project's own TypeScript confirm the errors"),
+];
+
+const BLAME: Keys = &[
+    ("enter", "open the commit of a line"),
+    ("e", "open in your editor"),
+    ("esc", "back"),
+];
+
+const CODE: Keys = &[
+    ("h l", "previous and next name"),
+    ("enter", "go to the definition, or from there to the usages"),
+    ("u", "everything that uses the name"),
+    ("i", "what implements it"),
+    ("o", "everything in this file"),
+    ("H L", "scroll sideways"),
+    ("e b", "open in your editor, who changed each line"),
+    ("esc", "back"),
+];
+
+const PLACES: Keys = &[
+    ("enter", "open the code"),
+    ("e", "open in your editor"),
+    ("esc", "back"),
+];
+
+pub fn keys_of(app: &App) -> Keys {
+    match (app.pages.last(), app.tab) {
+        (Some(Page::Blame(_)), _) => BLAME,
+        (Some(Page::Code(_)), _) => CODE,
+        (Some(Page::Places(_)), _) => PLACES,
+        (None, Tab::Changes) => CHANGES,
+        (None, Tab::History) => HISTORY,
+        (None, Tab::Branches) => BRANCHES,
+        (None, Tab::Problems) => PROBLEMS,
+    }
+}

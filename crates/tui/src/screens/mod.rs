@@ -1,15 +1,27 @@
 mod blame;
 mod branches;
 mod changes;
+mod code;
 mod commits;
+mod finder;
 mod history;
+mod places;
+mod problems;
 
+use knockon_protocol::Location;
 use ratatui::layout::{Constraint, Layout, Rect};
+
+use crate::effect::Effect;
+use crate::widgets::Pane;
 
 pub use blame::BlamePage;
 pub use branches::{Branches, distance};
 pub use changes::{Changes, letter};
+pub use code::CodePage;
+pub use finder::Finder;
 pub use history::History;
+pub use places::PlacesPage;
+pub use problems::Problems;
 
 const NARROW: u16 = 80;
 
@@ -19,6 +31,16 @@ pub enum Focus {
     #[default]
     List,
     Detail,
+}
+
+/// Goes from a line of a diff to the same line of the code.
+fn open_code(pane: &Pane) -> Vec<Effect> {
+    let place = pane.place().map(|(file, line)| Location {
+        file: file.to_owned(),
+        line,
+        column: 1,
+    });
+    place.map(Effect::Open).into_iter().collect()
 }
 
 /// A list beside its detail. Narrow terminals show only the half in use.

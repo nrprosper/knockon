@@ -15,18 +15,22 @@ git -C "$work/project" add --all
 fingerprint() { (cd "$work/project" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
 
 before=$(fingerprint)
-strace --follow-forks --quiet=all --trace=socket,connect,execve --output="$work/trace" \
-  "$bench" usages "$work/project" > "$work/report" &
-strace --follow-forks --quiet=all --trace=socket,connect,execve --output="$work/trace-ui" \
-  "$bench" git "$work/project" > "$work/report-ui" &
+for what in usages git code problems; do
+  strace --follow-forks --quiet=all --trace=socket,connect,execve --string-limit=400 --output="$work/trace-$what" \
+    "$bench" "$what" "$work/project" > "$work/report-$what" &
+done
 # Tracing makes everything slow, so missed time limits don't matter here.
 wait
 after=$(fingerprint)
 
-grep --quiet "Files" "$work/report" || { echo "The daemon never became ready"; cat "$work/report"; exit 1; }
-grep --quiet "AF_UNIX" "$work/trace" || { echo "The trace saw no sockets at all"; exit 1; }
-grep --quiet 'execve(.*"git".*"status"' "$work/trace-ui" || { echo "The interface never asked Git"; exit 1; }
-if grep --extended-regexp "AF_INET|AF_NETLINK|execve\(.*(npm|node|curl|wget)\"" "$work/trace" "$work/trace-ui"; then
+for what in usages code problems; do
+  grep --quiet "Files:" "$work/report-$what" || { echo "The daemon never became ready"; cat "$work/report-$what"; exit 1; }
+  grep --quiet "AF_UNIX" "$work/trace-$what" || { echo "The trace saw no sockets at all"; exit 1; }
+done
+grep --quiet 'execve(.*"git".*"status"' "$work/trace-git" || { echo "The interface never asked Git"; exit 1; }
+own_typescript='typescript/lib/tsc\.js.*"--noEmit"'
+grep --quiet "$own_typescript" "$work/trace-problems" || { echo "The project's own TypeScript never ran"; exit 1; }
+if grep --extended-regexp "AF_INET|AF_NETLINK|execve\(.*(npm|node|curl|wget)\"" "$work"/trace-* | grep --invert-match "$own_typescript"; then
   echo "Network access or a package manager was found, see above"
   exit 1
 fi

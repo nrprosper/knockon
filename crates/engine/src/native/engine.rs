@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use knockon_protocol::Location;
 use serde_json::{Value, json};
 
 use super::config::{ConfigChain, Files, project_typescript};
@@ -13,16 +12,17 @@ use super::ownership;
 use super::projects::find_configs;
 use super::rpc::Rpc;
 use super::uri;
-use crate::{Cancel, ChangeKind, CodeEngine, EngineError, FileChange, OnProgress, Position};
+use crate::{Cancel, ChangeKind, EngineError, FileChange, OnProgress};
 
 pub struct NativeEngine {
     process: Mutex<Child>,
-    server: Rpc,
-    api: Rpc,
+    pub(super) server: Rpc,
+    pub(super) api: Rpc,
     root: PathBuf,
+    configs: Mutex<Vec<PathBuf>>,
     adjusted: Mutex<HashMap<PathBuf, Adjusted>>,
     shortened: Mutex<HashMap<PathBuf, Vec<PathBuf>>>,
-    files: u32,
+    pub(super) files: u32,
 }
 
 #[derive(Default)]
@@ -60,6 +60,7 @@ impl NativeEngine {
             server,
             api,
             root: root.to_owned(),
+            configs: Mutex::default(),
             adjusted: Mutex::default(),
             shortened: Mutex::default(),
             files: 0,
@@ -79,22 +80,39 @@ impl NativeEngine {
         let mut files = HashSet::new();
         for (done, config) in configs.iter().enumerate() {
             on_progress(count(done), total);
-            let snapshot = self.api.request(
-                "getCurrentLanguageServerSnapshot",
-                &json!({ "changes": { "openProjects": [config], "ensurePrograms": true } }),
-                &Cancel::default(),
-            )?;
-            files.extend(file_names(&snapshot));
-            self.api.request(
-                "release",
-                &json!({ "snapshot": snapshot["snapshot"] }),
-                &Cancel::default(),
-            )?;
+            self.with_snapshot(config, |snapshot| {
+                files.extend(file_names(snapshot));
+                Ok(())
+            })?;
         }
         on_progress(total, total);
         // The server also lists the configs we opened, but those aren't code.
         files.retain(|file| !self.is_adjusted(Path::new(file)));
         Ok(count(files.len()))
+    }
+
+    /// Opens one project for the time that `action` runs.
+    pub(super) fn with_snapshot<T>(
+        &self,
+        config: &Path,
+        action: impl FnOnce(&Value) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let snapshot = self.api.request(
+            "getCurrentLanguageServerSnapshot",
+            &json!({ "changes": { "openProjects": [config], "ensurePrograms": true } }),
+            &Cancel::default(),
+        )?;
+        let result = action(&snapshot);
+        self.api.request(
+            "release",
+            &json!({ "snapshot": snapshot["snapshot"] }),
+            &Cancel::default(),
+        )?;
+        result
+    }
+
+    pub(super) fn configs(&self) -> Vec<PathBuf> {
+        lock(&self.configs).clone()
     }
 
     // The API is a second connection, so it could overtake the configs we just sent.
@@ -112,12 +130,13 @@ impl NativeEngine {
     fn assign_files(&self) -> Vec<PathBuf> {
         let projects = self.projects();
         let shortened = ownership::shorten(&projects, &|config| self.files_of(config));
-        let configs = projects
+        let configs: Vec<_> = projects
             .into_iter()
             .map(|(_, config)| config)
             .filter(|config| shortened.get(config).is_none_or(|files| !files.is_empty()))
             .collect();
         *lock(&self.shortened) = shortened;
+        lock(&self.configs).clone_from(&configs);
         configs
     }
 
@@ -193,7 +212,7 @@ impl NativeEngine {
         Some(reply["config"].take()).filter(Value::is_object)
     }
 
-    fn files_of(&self, config: &Path) -> Option<Vec<PathBuf>> {
+    pub(super) fn files_of(&self, config: &Path) -> Option<Vec<PathBuf>> {
         let parsed = self
             .api
             .request(
@@ -212,8 +231,15 @@ impl NativeEngine {
         )
     }
 
+    pub(super) fn adjust_changed(&self, changes: &[FileChange]) -> Result<(), EngineError> {
+        let mut configs = changes
+            .iter()
+            .filter(|change| self.is_adjusted(&change.file));
+        configs.try_for_each(|change| self.adjust_config(&change.file))
+    }
+
     // A shortened list is fixed, so new and deleted files must be added to it.
-    fn update_shortened(&self, changes: &[FileChange]) -> Result<(), EngineError> {
+    pub(super) fn update_shortened(&self, changes: &[FileChange]) -> Result<(), EngineError> {
         let is_affected = changes
             .iter()
             .any(|change| change.kind != ChangeKind::Changed || self.is_adjusted(&change.file));
@@ -236,51 +262,6 @@ impl NativeEngine {
     }
 }
 
-impl CodeEngine for NativeEngine {
-    fn file_count(&self) -> u32 {
-        self.files
-    }
-
-    fn usages(&self, position: &Position, cancel: &Cancel) -> Result<Vec<Location>, EngineError> {
-        let found = self.server.request(
-            "textDocument/references",
-            &json!({
-                "textDocument": { "uri": uri::from_path(&position.file) },
-                "position": server_position(position)?,
-                "context": { "includeDeclaration": true },
-            }),
-            cancel,
-        )?;
-        let mut locations: Vec<_> = found
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(location)
-            .collect();
-        locations.sort_unstable();
-        locations.dedup();
-        Ok(locations)
-    }
-
-    fn files_changed(&self, changes: &[FileChange]) -> Result<(), EngineError> {
-        for change in changes
-            .iter()
-            .filter(|change| self.is_adjusted(&change.file))
-        {
-            self.adjust_config(&change.file)?;
-        }
-        let messages: Vec<_> = changes
-            .iter()
-            .map(|change| json!({ "uri": uri::from_path(&change.file), "type": change_type(change.kind) }))
-            .collect();
-        self.server.notify(
-            "workspace/didChangeWatchedFiles",
-            &json!({ "changes": messages }),
-        )?;
-        self.update_shortened(changes)
-    }
-}
-
 impl Drop for NativeEngine {
     fn drop(&mut self) {
         let mut process = lock(&self.process);
@@ -296,7 +277,14 @@ fn initialize(server: &Rpc, root: &Path) -> Result<(), EngineError> {
         "rootUri": root,
         "workspaceFolders": [{ "uri": root, "name": "project" }],
         "capabilities": {
-            "textDocument": { "references": {} },
+            "textDocument": {
+                "references": {},
+                "definition": {},
+                "implementation": {},
+                "hover": { "contentFormat": ["markdown"] },
+                "documentSymbol": { "hierarchicalDocumentSymbolSupport": true },
+                "diagnostic": {},
+            },
             "workspace": { "didChangeWatchedFiles": { "dynamicRegistration": false } },
         },
         "initializationOptions": {
@@ -331,41 +319,10 @@ fn file_names(snapshot: &Value) -> impl Iterator<Item = String> + '_ {
         .map(str::to_owned)
 }
 
-fn server_position(position: &Position) -> Result<Value, EngineError> {
-    if !position.file.is_absolute() {
-        return Err(EngineError::InvalidPosition(
-            "the file path must be absolute".to_owned(),
-        ));
-    }
-    match (position.line.checked_sub(1), position.column.checked_sub(1)) {
-        (Some(line), Some(character)) => Ok(json!({ "line": line, "character": character })),
-        _ => Err(EngineError::InvalidPosition(
-            "lines and columns start at 1".to_owned(),
-        )),
-    }
-}
-
-fn location(found: &Value) -> Option<Location> {
-    let start = &found["range"]["start"];
-    Some(Location {
-        file: uri::to_path(found["uri"].as_str()?)?,
-        line: u32::try_from(start["line"].as_u64()?).ok()? + 1,
-        column: u32::try_from(start["character"].as_u64()?).ok()? + 1,
-    })
-}
-
-fn change_type(kind: ChangeKind) -> u8 {
-    match kind {
-        ChangeKind::Created => 1,
-        ChangeKind::Changed => 2,
-        ChangeKind::Deleted => 3,
-    }
-}
-
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn count(length: usize) -> u32 {
+pub(super) fn count(length: usize) -> u32 {
     u32::try_from(length).unwrap_or(u32::MAX)
 }

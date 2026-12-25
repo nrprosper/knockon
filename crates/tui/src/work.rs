@@ -1,21 +1,34 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use knockon_git::{
     Blame, Branch, Change, Commit, CommitDetail, Diff, GitError, Repository, Side, Status,
 };
 
+use crate::code::{Source, read_lines};
+use crate::fuzzy::{self, Match};
+
+const MATCHES: usize = 500;
 pub const LOG_PAGE: usize = 200;
 
-/// Something to read from Git. A newer request replaces an older one of the same kind.
+/// Something to read from Git or from disk. A newer request replaces an older one of the same kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Look {
     Status,
     Diff(Change, Side),
-    Log { skip: usize },
+    Log {
+        skip: usize,
+    },
     BranchLog(String),
     Commit(String),
     Branches,
     Blame(PathBuf, Option<String>),
+    Files,
+    /// The files that fit what was typed.
+    Match(Arc<Files>, String),
+    Source(PathBuf),
+    /// The text of each place in a list.
+    Lines(Vec<(PathBuf, u32)>),
 }
 
 #[derive(Debug)]
@@ -27,6 +40,18 @@ pub enum Loaded {
     Commit(String, Result<CommitDetail, GitError>),
     Branches(Result<Vec<Branch>, GitError>),
     Blame(PathBuf, Option<String>, Result<Blame, GitError>),
+    Files(Result<Files, GitError>),
+    Match(Arc<Files>, String, Vec<Match>),
+    Source(PathBuf, Result<Source, String>),
+    Lines(Vec<String>),
+}
+
+/// Every file of the project.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Files {
+    pub paths: Vec<PathBuf>,
+    /// The same files as text, which is what people type.
+    pub names: Vec<String>,
 }
 
 /// Something that changes the repository.
@@ -52,7 +77,7 @@ pub enum Finished {
 }
 
 impl Look {
-    pub const LANES: usize = 7;
+    pub const LANES: usize = 11;
 
     pub fn lane(&self) -> usize {
         match self {
@@ -63,6 +88,10 @@ impl Look {
             Self::Commit(_) => 4,
             Self::Branches => 5,
             Self::Blame(..) => 6,
+            Self::Files => 7,
+            Self::Match(..) => 8,
+            Self::Source(_) => 9,
+            Self::Lines(_) => 10,
         }
     }
 }
@@ -89,6 +118,22 @@ impl Loaded {
                 let blame = repository.blame(&file, commit.as_deref());
                 Self::Blame(file, commit, blame)
             }
+            Look::Files => Self::Files(repository.files().map(|paths| {
+                let names = paths.iter().map(|path| path.to_string_lossy().into_owned());
+                Files {
+                    names: names.collect(),
+                    paths,
+                }
+            })),
+            Look::Match(files, text) => {
+                let found = fuzzy::find(&files.names, &text, MATCHES);
+                Self::Match(files, text, found)
+            }
+            Look::Source(file) => {
+                let source = Source::read(&file).map_err(|error| error.to_string());
+                Self::Source(file, source)
+            }
+            Look::Lines(places) => Self::Lines(read_lines(&places)),
         }
     }
 }

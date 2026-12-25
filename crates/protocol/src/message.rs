@@ -40,6 +40,49 @@ pub enum Query {
         line: u32,
         column: u32,
     },
+    /// Where the symbol is declared. Since version 1.2, like all below.
+    Definition {
+        file: PathBuf,
+        line: u32,
+        column: u32,
+    },
+    /// The classes and methods that implement an interface or its member.
+    Implementations {
+        file: PathBuf,
+        line: u32,
+        column: u32,
+    },
+    /// The type and documentation of a symbol.
+    Describe {
+        file: PathBuf,
+        line: u32,
+        column: u32,
+    },
+    /// Symbols of the whole project whose name fits the text.
+    Symbols {
+        text: String,
+    },
+    /// Everything that one file declares.
+    Outline {
+        file: PathBuf,
+    },
+    /// Type and syntax errors in some files.
+    Problems {
+        files: Vec<PathBuf>,
+    },
+    /// Errors in the whole project. This can take a while and a lot of memory.
+    AllProblems,
+    /// Checks files again with the project's own TypeScript. The user has to allow it first.
+    Confirm {
+        files: Vec<PathBuf>,
+    },
+    /// Whether the project's own TypeScript may run.
+    Trust,
+    SetTrust {
+        is_allowed: bool,
+    },
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,8 +135,33 @@ pub enum IndexState {
     rename_all_fields = "camelCase"
 )]
 pub enum Response {
-    Status { index: IndexState, clients: u32 },
+    Status {
+        index: IndexState,
+        clients: u32,
+    },
     Usages(UsagesPage),
+    Places {
+        locations: Vec<Location>,
+    },
+    Description {
+        text: Option<String>,
+    },
+    Symbols {
+        symbols: Vec<Symbol>,
+        /// More symbols fit, but only the best are listed.
+        is_partial: bool,
+    },
+    Outline {
+        symbols: Vec<OutlineSymbol>,
+    },
+    Problems(ProblemsPage),
+    Confirmed(Confirmation),
+    Trust {
+        /// The project's version, or nothing when it is the engine that knockon uses.
+        typescript: Option<String>,
+        /// Nothing until the user has been asked.
+        is_allowed: Option<bool>,
+    },
     Failed(Failure),
 }
 
@@ -104,6 +172,76 @@ pub struct UsagesPage {
     pub locations: Vec<Location>,
     pub total: u32,
     pub last: bool,
+}
+
+/// The errors found in one more part of the project. `last` marks the end.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProblemsPage {
+    pub problems: Vec<Problem>,
+    pub checked: u32,
+    pub total: u32,
+    pub last: bool,
+}
+
+/// What the project's own TypeScript says about some files.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Confirmation {
+    pub typescript: String,
+    /// The files that it could check.
+    pub files: Vec<PathBuf>,
+    pub problems: Vec<Problem>,
+    /// Why some files couldn't be checked.
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Problem {
+    pub start: Location,
+    pub end_line: u32,
+    pub end_column: u32,
+    /// The number in `TS2322`.
+    pub code: u32,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Symbol {
+    pub name: String,
+    pub kind: SymbolKind,
+    /// The class or module that it belongs to.
+    pub container: Option<String>,
+    pub location: Location,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutlineSymbol {
+    pub name: String,
+    pub kind: SymbolKind,
+    pub line: u32,
+    pub column: u32,
+    /// How many symbols it is nested in.
+    pub depth: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SymbolKind {
+    Class,
+    Interface,
+    Type,
+    Enum,
+    Function,
+    Method,
+    Property,
+    Variable,
+    Module,
+    #[serde(other)]
+    Other,
 }
 
 /// Lines and columns count from 1, and columns count UTF-16 units.
@@ -129,4 +267,6 @@ pub enum ErrorKind {
     NotReady,
     Engine,
     InvalidRequest,
+    /// The user hasn't allowed this. Since version 1.2.
+    NotAllowed,
 }

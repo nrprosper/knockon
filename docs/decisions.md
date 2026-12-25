@@ -2,6 +2,44 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: Compare errors by place, not by number
+
+**Problem.** The project's own TypeScript confirms what TypeScript 7 found, but the two number some errors differently. In the sample app, one mistake is TS2741 in version 7 and TS2345 in 5.9.
+
+**Decision.** Two errors are the same when they are on the same line of the same file. Only an error that one version doesn't have at all is marked.
+
+**Would change it:** projects where two different errors often share a line.
+
+## 2026-12-25: Check the whole project only on request
+
+**Problem.** Checking everything is slow and makes the engine keep every type it saw. On `novu` it takes 40 s and memory grows from 2.9 to 5.4 GB. One file takes 5 ms.
+
+**Decision.** knockon checks changed files by itself, and everything when the user presses `a`. After more edits it says that the result is old instead of starting again.
+
+**Consequence for Phase 3.** The impact of a change can't come from a full check. It has to follow usages.
+
+## 2026-12-25: Ask before running a project's TypeScript
+
+**Problem.** The compiler in `node_modules` is code from the project, and opening a stranger's repository must not run it.
+
+**Decision.** knockon asks once per project and keeps the answer outside the project, so a repository can't bring its own yes. The daemon enforces it for every client. Enter does nothing in that dialog, only `y` allows.
+
+## 2026-12-25: Colour code with a small lexer
+
+**Options.** A highlighting library such as `syntect` or `tree-sitter`, or a few hundred lines of our own.
+
+**Decision.** Our own. It only tells comments, strings, keywords, types and names apart, and it also finds the names that the cursor moves between. It adds no dependency and never slows the first frame.
+
+**Known limit.** It guesses whether `/` starts a regular expression, so rare lines may get odd colours. Definitions and usages never depend on it.
+
+## 2026-12-25: Replace an older daemon
+
+**Problem.** A daemon outlives the window that started it. After an update, the new window would talk to the old daemon, which can't answer the new questions.
+
+**Decision.** The new client asks the old daemon how many windows use it, and replaces it if there are no others. Otherwise it says so and keeps working with what the old one knows.
+
+**Known limit.** Only a newer protocol counts as an update. A daemon with the same protocol keeps running until it is idle.
+
 ## 2026-12-25: Use the native TypeScript 7 engine
 
 **Decision.** The daemon runs TypeScript 7.1.2, the native version written in Go. It sits behind the `CodeEngine` trait, so it can be replaced.

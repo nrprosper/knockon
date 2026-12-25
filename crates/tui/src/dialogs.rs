@@ -1,4 +1,5 @@
 use knockon_git::{Branch, Change};
+use knockon_protocol::Query;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
@@ -6,11 +7,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 
 use crate::effect::Effect;
-use crate::git::Action;
+use crate::help::{EVERYWHERE, Keys};
+use crate::questions::Topic;
 use crate::screens::letter;
 use crate::text::{count, printable};
 use crate::theme::Theme;
 use crate::widgets::{Input, fill, row};
+use crate::work::Action;
 
 const WIDTH: u16 = 64;
 const FILES_SHOWN: usize = 12;
@@ -18,7 +21,7 @@ const REASON_LINES: usize = 16;
 
 #[derive(Debug)]
 pub enum Dialog {
-    Help,
+    Help(Keys),
     Commit {
         message: Input,
         files: usize,
@@ -32,6 +35,8 @@ pub enum Dialog {
         title: &'static str,
         reason: String,
     },
+    /// Whether the project's own TypeScript may run. Holds its version.
+    Trust(String),
 }
 
 /// What a key press did to a dialog.
@@ -42,36 +47,24 @@ pub enum Answer {
     Do(Effect),
 }
 
-const KEYS: [(&str, &str); 15] = [
-    ("1 2 3", "changes, history, branches"),
-    ("j k", "move, also with the arrow keys"),
-    ("g G", "first and last"),
-    ("tab", "between the list and the diff"),
-    ("n p", "next and previous change in a diff"),
-    ("H L", "scroll a diff sideways"),
-    ("space", "stage or unstage a file, section or hunk"),
-    ("a u", "stage all, unstage all"),
-    ("c", "commit what is staged"),
-    ("C", "write the message in your editor"),
-    ("e", "open the file in your editor"),
-    ("b", "who changed each line"),
-    ("enter", "switch branch, open a commit"),
-    ("N", "new branch, from the branches screen"),
-    ("r q", "refresh, quit"),
-];
-
 impl Dialog {
     pub fn press(&mut self, key: &KeyEvent) -> Answer {
         if key.code == KeyCode::Esc {
             return Answer::Close;
         }
         match self {
-            Self::Help => match key.code {
+            Self::Help(_) => match key.code {
                 KeyCode::Char('?' | 'q') | KeyCode::Enter => Answer::Close,
                 _ => Answer::Stay,
             },
             Self::Problem { .. } => match key.code {
                 KeyCode::Char('q') | KeyCode::Enter => Answer::Close,
+                _ => Answer::Stay,
+            },
+            // Enter does nothing here, so running code is never allowed by accident.
+            Self::Trust(_) => match key.code {
+                KeyCode::Char('y') => answer_trust(true),
+                KeyCode::Char('n') => answer_trust(false),
                 _ => Answer::Stay,
             },
             Self::Commit { message, .. } => {
@@ -139,14 +132,16 @@ impl Dialog {
 
     fn content(&self, width: u16, theme: &Theme) -> (String, Vec<Line<'_>>, Hints) {
         match self {
-            Self::Help => {
+            Self::Help(keys) => {
                 let line = |(key, action): &(&'static str, &'static str)| {
                     Line::from(vec![
                         Span::styled(format!("{key:<7}"), theme.strong),
                         Span::styled(*action, theme.muted),
                     ])
                 };
-                let lines = KEYS.iter().map(line).collect();
+                let mut lines: Vec<_> = keys.iter().map(line).collect();
+                lines.push(Line::raw(""));
+                lines.extend(EVERYWHERE.iter().map(line));
                 ("Keys".to_owned(), lines, &[("esc", "close")])
             }
             Self::Commit { message, files } => (
@@ -167,6 +162,11 @@ impl Dialog {
                 format!("Switch to {}?", printable(branch.name.as_bytes())),
                 preview(changes, width, theme),
                 &[("enter", "switch"), ("esc", "cancel")],
+            ),
+            Self::Trust(version) => (
+                format!("Also check with this project's own TypeScript {version}?"),
+                TRUST.iter().map(|line| Line::raw(*line)).collect(),
+                &[("y", "yes"), ("n", "no"), ("esc", "ask me later")],
             ),
             Self::Problem { title, reason } => {
                 let lines: Vec<_> = reason.lines().collect();
@@ -192,7 +192,7 @@ impl Dialog {
     }
 }
 
-type Hints = &'static [(&'static str, &'static str)];
+type Hints = Keys;
 
 /// Keys are bright and what they do is dim, so the keys can be found quickly.
 pub fn hints<'a>(hints: &[(&'a str, &'a str)], theme: &Theme) -> Line<'a> {
@@ -204,6 +204,21 @@ pub fn hints<'a>(hints: &[(&'a str, &'a str)], theme: &Theme) -> Line<'a> {
         ]
     });
     Line::from_iter(spans)
+}
+
+const TRUST: [&str; 8] = [
+    "knockon finds errors with TypeScript 7, because it is fast.",
+    "The project's own version can then confirm them.",
+    "",
+    "That runs code from this project's node_modules, so only",
+    "say yes to a project you trust.",
+    "",
+    "You are asked once per project. Press t on this screen to",
+    "change your answer.",
+];
+
+fn answer_trust(is_allowed: bool) -> Answer {
+    Answer::Do(Effect::Ask(Topic::Trust, Query::SetTrust { is_allowed }))
 }
 
 fn submit(input: &mut Input, key: &KeyEvent, action: fn(String) -> Action) -> Answer {

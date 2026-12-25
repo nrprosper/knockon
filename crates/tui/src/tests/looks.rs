@@ -135,7 +135,7 @@ fn a_folder_without_git_says_so() {
     let mut app = User::new();
     std::fs::remove_dir_all(app.root.join(".git")).unwrap();
     // The temporary folder itself must not be inside a repository.
-    app.app = App::new("plain".to_owned(), || 0);
+    app.app = App::new("/work/plain".into(), || 0);
     app.refresh();
     assert!(app.screen(110, 6).contains("not a git repository"));
 }

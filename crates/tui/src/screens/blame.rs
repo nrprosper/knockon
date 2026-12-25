@@ -7,10 +7,10 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 
 use crate::effect::Effect;
-use crate::git::Look;
 use crate::text::{age, printable};
 use crate::theme::Theme;
 use crate::widgets::{Document, List, ListLook, Pane, Step, fill, padded, row};
+use crate::work::Look;
 
 const AUTHOR_WIDTH: usize = 12;
 

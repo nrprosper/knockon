@@ -86,6 +86,56 @@
       ]
     }
   ],
+  "definitions": [
+    { "at": "src/modules/orders/services/orders.ts:19 charge", "goes_to": "src/modules/orders/interfaces/paymentGateway.ts:7" },
+    { "at": "src/modules/orders/services/orders.ts:19 findOne", "goes_to": "src/modules/users/services/users.ts:15" },
+    { "at": "src/modules/orders/services/orders.ts:19 email", "goes_to": "src/modules/users/entities/user.ts:3" },
+    { "at": "src/modules/orders/services/orders.ts:18 formatMoney", "goes_to": "src/common/money.ts:1" },
+    { "at": "src/modules/orders/services/orders.ts:13 PAYMENT_GATEWAY", "goes_to": "src/modules/orders/constants/tokens.ts:1" },
+    { "at": "src/modules/orders/services/cardGateway.ts:8 formatMoney", "goes_to": "src/common/money.ts:1" },
+    { "at": "src/modules/users/controllers/users.ts:19 Roles", "goes_to": "src/modules/auth/decorators/roles.ts:4" },
+    { "at": "src/modules/users/controllers/users.ts:20 NewUser", "goes_to": "src/modules/users/dto/createUser.ts:1" },
+    { "at": "test/users.spec.ts:9 findOne", "goes_to": "src/modules/users/services/users.ts:15" }
+  ],
+  "symbols": [
+    {
+      "text": "findOne",
+      "finds": [
+        "method OrdersController.findOne src/modules/orders/controllers/orders.ts:12",
+        "method OrdersService.findOne src/modules/orders/services/orders.ts:24",
+        "method UsersController.findOne src/modules/users/controllers/users.ts:14",
+        "method UsersService.findOne src/modules/users/services/users.ts:15"
+      ]
+    },
+    { "text": "usersserv", "finds": ["class UsersService src/modules/users/services/users.ts:6"] },
+    {
+      "text": "PaymentGateway",
+      "finds": [
+        "interface PaymentGateway src/modules/orders/interfaces/paymentGateway.ts:6",
+        "variable PAYMENT_GATEWAY src/modules/orders/constants/tokens.ts:1"
+      ]
+    }
+  ],
+  "outlines": [
+    {
+      "file": "src/modules/orders/services/orders.ts",
+      "holds": [
+        "class OrdersService:8",
+        "  property receipts:9",
+        "  method constructor:11",
+        "  property users:12",
+        "  property gateway:13",
+        "  property limit:14",
+        "  method place:17",
+        "  method findOne:24"
+      ]
+    },
+    { "file": "src/modules/orders/ordersModule.ts", "holds": ["class OrdersModule:17"] },
+    {
+      "file": "test/users.spec.ts",
+      "holds": ["function describe('UsersService'):3", "  function it('finds a created user'):4"]
+    }
+  ],
   "changes": [
     {
       "name": "findOne may return undefined",

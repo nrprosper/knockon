@@ -5,6 +5,7 @@ mod branch;
 mod commit;
 mod diff;
 mod error;
+mod files;
 mod log;
 mod patch;
 mod repository;

@@ -1,0 +1,16 @@
+---
+source: crates/tui/src/tests/code.rs
+expression: "user.screen(120, 12)"
+---
+" knockon   1 Changes 1  2 History  3 Branches  4 Problems 2                                          shop  main   ready "
+" 2 errors in 1 changed file                                                                    2 differences with 5.9.3 "
+" orders.ts  src                                     2  TS2339  Property 'mail' does not exist on type 'User'.           "
+"     2  Only the old one sees this.     only in 5.9.3    Did you mean 'email'?                                          "
+"     4  Property 'mail' does not exist … not in 5.9.3                                                                   "
+"                                                       1  export class Orders {                                         "
+"                                                       2    constructor(private users: Users) {}                        "
+"                                                       3    place(id: number) {                                         "
+"                                                       4      return this.users.find(id).mail;                          "
+"                                                       5    }                                                           "
+"                                                       6  }                                                             "
+" a check everything   enter open code   e edit   t own TypeScript                              f find   ? keys   q quit "

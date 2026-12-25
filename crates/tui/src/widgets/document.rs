@@ -183,6 +183,11 @@ impl Document {
             .unwrap_or(line)
     }
 
+    /// True for one file's changes, and false for a commit with its message.
+    pub fn is_plain_diff(&self) -> bool {
+        !matches!(self.rows.first(), Some(Row::Title(_)))
+    }
+
     /// The first line that was added or removed.
     pub fn first_change(&self) -> Option<usize> {
         self.rows.iter().position(|row| {

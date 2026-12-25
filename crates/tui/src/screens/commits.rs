@@ -3,10 +3,10 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::text::Span;
 
-use crate::git::LOG_PAGE;
 use crate::text::{age, printable};
 use crate::theme::Theme;
 use crate::widgets::{List, ListLook, Step, note, padded, row};
+use crate::work::LOG_PAGE;
 
 const LOAD_AHEAD: usize = 60;
 

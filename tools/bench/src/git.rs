@@ -30,6 +30,8 @@ pub fn measure(project: &Path, report: &mut Report) -> io::Result<()> {
     report.time("Redraw, 10,000-line diff", &diff, Some(REDRAW_MS));
     let history = redraws(&large.0, &["2"], &["j", "\x04", "G"])?;
     report.time("Redraw, 10,000 commits", &history, Some(REDRAW_MS));
+    let code = redraws(&large.0, &["f", "\r"], &["j", "\x04", "l", "L"])?;
+    report.time("Redraw, 10,000 lines of code", &code, Some(REDRAW_MS));
     Ok(())
 }
 
@@ -43,7 +45,7 @@ fn changed_files(project: &Path) -> io::Result<Duration> {
 }
 
 /// Times each key press after pressing `before` to get to a screen.
-fn redraws(project: &Path, before: &[&str], keys: &[&str]) -> io::Result<Vec<Duration>> {
+pub fn redraws(project: &Path, before: &[&str], keys: &[&str]) -> io::Result<Vec<Duration>> {
     let runtime = Runtime::new()?;
     let mut terminal = open(project, &runtime)?;
     terminal.frame_with("knockon")?;
@@ -63,7 +65,7 @@ fn redraws(project: &Path, before: &[&str], keys: &[&str]) -> io::Result<Vec<Dur
     Ok(samples)
 }
 
-fn open(project: &Path, runtime: &Runtime) -> io::Result<Terminal> {
+pub fn open(project: &Path, runtime: &Runtime) -> io::Result<Terminal> {
     let endpoint = Endpoint::new(&runtime.0, project);
     fake_daemon::start(&endpoint, project, Behaviour::Quiet)?;
     Terminal::start(&mut command(&binary()?, project, runtime))

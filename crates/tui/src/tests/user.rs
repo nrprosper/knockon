@@ -3,16 +3,19 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{env, fs, process};
 
+use knockon_client::ClientEvent;
 use knockon_git::Repository;
+use knockon_protocol::{IndexState, PROTOCOL_VERSION, ServerMessage};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::daemon::{Daemon, problem};
 use crate::app::App;
 use crate::effect::Effect;
 use crate::event::AppEvent;
-use crate::git::{Finished, Loaded};
+use crate::work::{Finished, Loaded};
 use crate::{theme, view};
 
 const NOW: i64 = 1_767_400_000;
@@ -23,6 +26,7 @@ pub struct User {
     pub root: PathBuf,
     /// What the runner would have opened: an editor or a commit message.
     pub opened: Vec<Effect>,
+    pub daemon: Daemon,
     repository: Repository,
 }
 
@@ -32,12 +36,14 @@ impl User {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let root = env::temp_dir().join(format!("knockon-tui-{}-{number}", process::id()));
         fs::create_dir_all(&root).unwrap();
-        let user = Self {
-            app: App::new("shop".to_owned(), || NOW),
+        let mut user = Self {
+            app: App::new(root.clone(), || NOW),
             repository: Repository::new(root.clone()),
             root,
             opened: Vec::new(),
+            daemon: Daemon::default(),
         };
+        user.app.project = "shop".to_owned();
         user.git(&["init", "--quiet", "--initial-branch=main"]);
         for (key, value) in [
             ("user.name", "Ada Lovelace"),
@@ -72,6 +78,40 @@ impl User {
         user.write("src/new.ts", "export {};\n");
         user.refresh();
         user
+    }
+
+    /// Two small services. An edit in one of them calls something that doesn't exist.
+    pub fn with_code() -> Self {
+        let mut user = Self::new();
+        let users =
+            "export class Users {\n  find(id: number): User {\n    return this.all[id];\n  }\n}\n";
+        let orders = "export class Orders {\n  constructor(private users: Users) {}\n  place(id: number) {\n    return id;\n  }\n}\n";
+        user.write("src/users.ts", users);
+        user.write("src/orders.ts", orders);
+        user.commit("feat: users and orders");
+        user.write(
+            "src/orders.ts",
+            &orders.replace("return id", "return this.users.find(id).mail"),
+        );
+        let file = user.root.join("src/orders.ts");
+        let message = "Property 'mail' does not exist on type 'User'.\n  Did you mean 'email'?";
+        user.daemon.problems = vec![problem(file, 4, (32, 36), message)];
+        user.daemon.confirmed.clone_from(&user.daemon.problems);
+        user.refresh();
+        user.send(AppEvent::Daemon(ClientEvent::Connected {
+            root: user.root.clone(),
+            pid: 1,
+            version: PROTOCOL_VERSION,
+        }));
+        user.become_ready();
+        user
+    }
+
+    pub fn become_ready(&mut self) {
+        let (files, millis) = (2, 5);
+        let state = IndexState::Ready { files, millis };
+        let ready = ClientEvent::Message(ServerMessage::Index { state });
+        self.send(AppEvent::Daemon(ready));
     }
 
     pub fn git(&self, arguments: &[&str]) -> String {
@@ -151,6 +191,12 @@ impl User {
                     AppEvent::Loaded(Box::new(Loaded::from(&self.repository, look)))
                 }
                 Effect::Act(action) => AppEvent::Finished(Finished::from(&self.repository, action)),
+                Effect::Send(message) => {
+                    for answer in self.daemon.answer(&self.root, message) {
+                        self.send(AppEvent::Daemon(ClientEvent::Message(answer)));
+                    }
+                    continue;
+                }
                 other => {
                     self.opened.push(other);
                     continue;
