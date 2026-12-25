@@ -12,7 +12,7 @@ The interface holds no code intelligence. It asks Git directly, so Git keeps wor
 
 ## Crates
 
-`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them. `impact` joins `engine` and `git` for the daemon, and `tui` uses `git` directly. Only the `knockon` binary knows them all. A test enforces this.
+`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon, and `tui` uses `git` directly. Only the `knockon` binary knows them all. A test enforces this.
 
 ## Protocol
 
@@ -51,11 +51,24 @@ The `impact` crate compares the edits with an older version: the last commit, or
 2. **Who can notice.** If the type of a symbol is the same as before, its users can't break, and only its own file is checked.
 3. **Who uses it.** Usages come from the new code. For a name that is gone, they come from the old code.
 4. **What breaks.** The files that use the change are checked, the closest first. An error counts when the old version didn't have it. Each error is given to the change it points at, or else to the closest one. Importers of a moved file, an edited barrel or a file whose imports now lead elsewhere are checked too.
-5. **Which tests run it.** The code around each usage has users too. The walk goes on until it reaches tests.
+5. **What the app loses.** If the edits touch how a NestJS app is put together, it is read in both versions, and new missing providers, lost routes and lost guards are reported.
+6. **Which routes and tests run it.** The code around each usage has users too. The walk goes on until it reaches route handlers, guards and tests. A test also counts when it requests one of those routes by its path.
 
 Pages arrive after each step, so most errors show long before the walk ends. Two limits keep the largest edits in check: 600 usage questions and 1,500 files. When one is reached, the answer is marked as partial.
 
-**It can't see** calls that TypeScript can't see, such as an HTTP request to a route or a provider asked for by a string. Phase 4 adds those.
+**It can't see** other calls that TypeScript can't see, such as an event name that two classes share.
+
+## NestJS
+
+The `nest` crate asks Git which files hold NestJS decorators, reads their syntax through the engine, and works out the rest itself. It never runs the app.
+
+- **Values.** Decorators often get their lists from constants, spreads, functions and other files. A small evaluator follows these. What it can't follow becomes *unknown*, and marks the module as partly known.
+- **Names.** The engine says what a name stands for, through barrels, aliases and packages. These questions go out in batches, because one round trip per name is slow.
+- **Providers.** Each constructor parameter becomes a token, which is looked up the way Nest does: in the module, in what its imports export, then in global modules. The answer is *found*, *missing*, *unknown* or *from a library*. Only what is certainly missing is reported.
+- **Routes.** The path joins the global prefix, the version, `RouterModule`, the controller and the method. Guards come from the app, the controller and the method, also through decorators that wrap others.
+- **Memory.** Syntax is kept until a file's text changes, so reading the app again only parses what was edited.
+
+**Not covered yet:** GraphQL resolvers, WebSocket gateways and `@RequestMapping` have no routes here. Interceptors and pipes aren't linked to routes. Versions sent in a header or media type aren't shown.
 
 ## The project's own TypeScript
 

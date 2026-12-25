@@ -26,6 +26,7 @@ A target is met when its 95th percentile is under the limit. Results: [docs/benc
 
 - **Baseline.** A change is compared with `HEAD` and includes staged and unstaged edits. Keys switch to staged only or to the whole branch.
 - **Impact.** Only errors that the edits cause are shown, each with the change it comes from. The analysis reads code and never runs it.
+- **NestJS.** The app is read from its code. What only a running app knows is marked, never guessed, so knockon stays silent rather than report a provider as missing when it may exist.
 - **Type errors.** The main engine answers first. The project's own TypeScript then confirms in the background, and differences are marked.
 - **Editor.** `$VISUAL`, then `$EDITOR`, then a config setting. Terminal editors take over the screen, GUI editors open alongside, and both open at the exact line.
 - **Project.** A project is a Git worktree root. Packages in a monorepo share one daemon.

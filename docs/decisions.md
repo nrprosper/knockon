@@ -2,6 +2,32 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: Read a NestJS app from its code
+
+**Choice.** Starting the app would give exact answers, but it runs the project's code and needs its database, its secrets and every package. Reading decorators by text is simple, but misses what lists are built from. knockon reads the syntax and follows values and names.
+
+**Evidence.** The hand-written labels of the sample app all match: modules, injections, routes, guards, and the edits that keep it from starting. On `novu`, 83 modules, 1,196 providers and 578 routes were found, 15 modules are partly known, and nothing is wrongly called missing.
+
+**Cost.** knockon has its own copy of Nest's rules, which can change with a new major version of Nest.
+
+## 2026-12-25: Say "missing" only when it is certain
+
+**Decision.** A provider is reported only when every place Nest would look at is known. A token from a library is reported only when the app had it itself before the edit.
+
+**Why.** A false alarm before every commit teaches people to ignore the check.
+
+**Known limit.** Something missing from a partly known module isn't reported. Neither are parameters typed as an interface or as plain text without a token.
+
+## 2026-12-25: Read the app after the type errors
+
+**Problem.** Impact read the app beside its other work. Both wait for the same engine, so type errors came later: 1.0 s instead of 0.8 s for rare symbols on `novu`.
+
+**Decision.** The app is read once the direct errors are on screen, which brings that back to 0.7 s. The whole answer takes 1 to 2 s longer than without NestJS on a repository of that size.
+
+**Known limit.** Errors further away, in callers of callers, come after the app is read. One group of edits on `novu` shows its last error after 1.9 s instead of 0.3 s.
+
+**Would change it:** an engine that answers questions in parallel, or keeping the app of the last commit in memory.
+
 ## 2026-12-25: Compare errors by place, not by number
 
 **Problem.** The project's own TypeScript confirms what TypeScript 7 found, but the two number some errors differently. In the sample app, one mistake is TS2741 in version 7 and TS2345 in 5.9.
