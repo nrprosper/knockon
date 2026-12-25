@@ -1,0 +1,14 @@
+//! Finds out what edited code reaches and breaks.
+
+mod analysis;
+mod changes;
+mod error;
+mod files;
+mod lines;
+mod problems;
+mod reach;
+mod source;
+mod versions;
+
+pub use analysis::analyse;
+pub use error::ImpactError;

@@ -1,0 +1,195 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use knockon_engine::{Cancel, CodeEngine, EngineError, Position, Role};
+use knockon_protocol::{AffectedTest, Location};
+
+use crate::source::Source;
+
+/// How many symbols are followed in one analysis. A change to a base class can reach thousands.
+const LIMIT: u32 = 600;
+
+/// Lines that depend on a change, and over how many steps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub file: PathBuf,
+    pub lines: Range<u32>,
+    pub distance: u32,
+}
+
+#[derive(Debug, Default)]
+pub struct Reach {
+    pub direct: Vec<Location>,
+    pub spans: Vec<Span>,
+    pub tests: Vec<AffectedTest>,
+}
+
+#[derive(Default)]
+struct Walk {
+    reach: Reach,
+    seen: HashSet<Location>,
+    tests: HashSet<(PathBuf, u32)>,
+    waiting: VecDeque<(Location, u32)>,
+}
+
+/// Follows usages from symbol to symbol. It remembers what it asked, because changes overlap.
+pub struct Explorer<'a> {
+    engine: &'a dyn CodeEngine,
+    cancel: &'a Cancel,
+    sources: HashMap<PathBuf, Rc<Source>>,
+    usages: HashMap<Location, Rc<Vec<Location>>>,
+    left: u32,
+}
+
+impl<'a> Explorer<'a> {
+    pub fn new(engine: &'a dyn CodeEngine, cancel: &'a Cancel) -> Self {
+        Self {
+            engine,
+            cancel,
+            sources: HashMap::new(),
+            usages: HashMap::new(),
+            left: LIMIT,
+        }
+    }
+
+    /// Some code was reached but not followed.
+    pub fn is_exhausted(&self) -> bool {
+        self.left == 0
+    }
+
+    /// Finds everything that depends on a symbol, the closest first.
+    pub fn follow(&mut self, start: &Position) -> Result<Reach, EngineError> {
+        let start = location(start);
+        let mut walk = Walk::default();
+        walk.seen.insert(start.clone());
+        walk.waiting.push_back((start, 0));
+        self.finish(walk)
+    }
+
+    /// The same for places that depend on something that no longer exists.
+    pub fn follow_places(&mut self, places: &[Location]) -> Result<Reach, EngineError> {
+        let mut walk = Walk::default();
+        for place in places {
+            self.visit(place, 0, &mut walk)?;
+        }
+        self.finish(walk)
+    }
+
+    fn finish(&mut self, mut walk: Walk) -> Result<Reach, EngineError> {
+        while let Some((symbol, distance)) = walk.waiting.pop_front() {
+            let Some(usages) = self.usages_of(&symbol)? else {
+                break;
+            };
+            for usage in usages.iter().filter(|usage| **usage != symbol) {
+                self.visit(usage, distance, &mut walk)?;
+            }
+        }
+        Ok(walk.reach)
+    }
+
+    fn visit(
+        &mut self,
+        usage: &Location,
+        distance: u32,
+        walk: &mut Walk,
+    ) -> Result<(), EngineError> {
+        let source = self.source_of(&usage.file)?;
+        if source.is_import(usage.line) {
+            return Ok(());
+        }
+        let around = source.innermost(usage.line);
+        let declares = around.is_some_and(|index| {
+            let symbol = &source.declarations[index].symbol;
+            (symbol.line, symbol.column) == (usage.line, usage.column)
+        });
+        if distance == 0 && !declares {
+            walk.reach.direct.push(usage.clone());
+        }
+        let lines = around.map_or(usage.line..usage.line + 1, |index| {
+            source.declarations[index].lines.clone()
+        });
+        walk.reach.spans.push(Span {
+            file: usage.file.clone(),
+            lines,
+            distance: distance + 1,
+        });
+        if let Some((index, name)) = source.test_around(usage.line) {
+            let line = source.declarations[index].symbol.line;
+            if walk.tests.insert((usage.file.clone(), line)) {
+                walk.reach.tests.push(AffectedTest {
+                    change: None,
+                    name,
+                    location: Location {
+                        file: usage.file.clone(),
+                        line,
+                        column: 1,
+                    },
+                });
+            }
+        } else if let Some(next) = next_symbol(&source, around, &usage.file)
+            && walk.seen.insert(next.clone())
+        {
+            walk.waiting.push_back((next, distance + 1));
+        }
+        Ok(())
+    }
+
+    /// Returns nothing when the limit is reached.
+    fn usages_of(&mut self, symbol: &Location) -> Result<Option<Rc<Vec<Location>>>, EngineError> {
+        if let Some(known) = self.usages.get(symbol) {
+            return Ok(Some(Rc::clone(known)));
+        }
+        if self.left == 0 {
+            return Ok(None);
+        }
+        self.left -= 1;
+        let position = Position {
+            file: symbol.file.clone(),
+            line: symbol.line,
+            column: symbol.column,
+        };
+        let found = Rc::new(self.engine.usages(&position, self.cancel)?);
+        self.usages.insert(symbol.clone(), Rc::clone(&found));
+        Ok(Some(found))
+    }
+
+    fn source_of(&mut self, file: &Path) -> Result<Rc<Source>, EngineError> {
+        if let Some(known) = self.sources.get(file) {
+            return Ok(Rc::clone(known));
+        }
+        let text = std::fs::read(file).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text).into_owned();
+        let declarations = self.engine.declarations(file, self.cancel)?;
+        let source = Rc::new(Source::new(text, declarations));
+        self.sources.insert(file.to_owned(), Rc::clone(&source));
+        Ok(source)
+    }
+}
+
+/// The symbol that passes a change on, when it is used around this place.
+fn next_symbol(source: &Source, mut around: Option<usize>, file: &Path) -> Option<Location> {
+    loop {
+        let index = around?;
+        let declaration = &source.declarations[index];
+        let symbol = &declaration.symbol;
+        // Whoever uses the class runs its constructor.
+        if declaration.role == Role::Symbol && symbol.name != "constructor" {
+            return Some(Location {
+                file: file.to_owned(),
+                line: symbol.line,
+                column: symbol.column,
+            });
+        }
+        around = source.parent(index);
+    }
+}
+
+fn location(position: &Position) -> Location {
+    Location {
+        file: position.file.clone(),
+        line: position.line,
+        column: position.column,
+    }
+}

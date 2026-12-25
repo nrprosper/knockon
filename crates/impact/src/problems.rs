@@ -1,0 +1,118 @@
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use knockon_engine::{Cancel, CodeEngine, EngineError, Version};
+use knockon_git::{Edits, Replaced};
+use knockon_protocol::Problem;
+
+use crate::lines::forward;
+
+/// Checks files now and before the edits, and keeps what is new.
+pub struct Checker<'a> {
+    engine: &'a dyn CodeEngine,
+    cancel: &'a Cancel,
+    before: Version,
+    /// Set when the code to check isn't what is on disk.
+    now: Option<Version>,
+    moves: HashMap<PathBuf, Move>,
+}
+
+/// How an edited file came from its old version.
+struct Move {
+    old_path: Option<PathBuf>,
+    replaced: Vec<Replaced>,
+}
+
+impl<'a> Checker<'a> {
+    pub fn new(
+        engine: &'a dyn CodeEngine,
+        cancel: &'a Cancel,
+        root: &Path,
+        edits: &Edits,
+        before: Version,
+        now: Option<Version>,
+    ) -> Self {
+        let moves = edits.files.iter().map(|edit| {
+            let old_path = edit.old_path.as_ref().map(|path| root.join(path));
+            let replaced = edit.replaced.clone();
+            (root.join(&edit.path), Move { old_path, replaced })
+        });
+        Self {
+            engine,
+            cancel,
+            before,
+            now,
+            moves: moves.collect(),
+        }
+    }
+
+    /// Returns the errors that these files didn't have before the edits.
+    pub fn new_problems(&self, files: &[PathBuf]) -> Result<Vec<Problem>, EngineError> {
+        let mut now = match &self.now {
+            Some(version) => self.engine.problems_in(version, files, self.cancel)?,
+            None => {
+                let mut found = Vec::new();
+                for file in files {
+                    found.extend(self.engine.problems(file, self.cancel)?);
+                }
+                found
+            }
+        };
+        now.sort_unstable();
+        now.dedup();
+        // Most files have no errors, and then the old version doesn't matter.
+        let broken: HashSet<_> = now.iter().map(|problem| &problem.start.file).collect();
+        let old_paths: HashMap<_, _> = broken
+            .into_iter()
+            .filter_map(|file| match self.moves.get(file) {
+                Some(moved) => Some((moved.old_path.clone()?, file.clone())),
+                None => Some((file.clone(), file.clone())),
+            })
+            .collect();
+        if old_paths.is_empty() {
+            return Ok(now);
+        }
+        let files: Vec<_> = old_paths.keys().cloned().collect();
+        let before = self.engine.problems_in(&self.before, &files, self.cancel)?;
+        let before = before.into_iter().filter_map(|mut problem| {
+            problem
+                .start
+                .file
+                .clone_from(old_paths.get(&problem.start.file)?);
+            Some(problem)
+        });
+        Ok(self.subtract(now, before.collect()))
+    }
+
+    fn subtract(&self, now: Vec<Problem>, before: Vec<Problem>) -> Vec<Problem> {
+        let mut left = before;
+        let mut take = |fits: &dyn Fn(&Problem) -> bool| {
+            let found = left.iter().position(fits);
+            found.map(|index| left.swap_remove(index)).is_some()
+        };
+        now.into_iter()
+            .filter(|problem| {
+                let is_same = |old: &Problem| {
+                    if old.start.file != problem.start.file || old.code != problem.code {
+                        return false;
+                    }
+                    match self.forward(&old.start.file, old.start.line) {
+                        // The code is the same, even if its types have other names now.
+                        Some(line) => {
+                            line == problem.start.line && old.start.column == problem.start.column
+                        }
+                        None => old.message == problem.message,
+                    }
+                };
+                !take(&is_same)
+            })
+            .collect()
+    }
+
+    fn forward(&self, file: &Path, line: u32) -> Option<u32> {
+        match self.moves.get(file) {
+            Some(moved) => forward(&moved.replaced, line),
+            None => Some(line),
+        }
+    }
+}

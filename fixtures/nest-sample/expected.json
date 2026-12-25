@@ -148,6 +148,20 @@
         "src/modules/users/services/users.ts:22 TS2532",
         "test/users.spec.ts:8 TS2532",
         "test/users.spec.ts:9 TS2532"
+      ],
+      "touches": [
+        "changed UsersService.findOne"
+      ],
+      "usedAt": [
+        "src/modules/orders/services/orders.ts:19",
+        "src/modules/users/controllers/users.ts:15",
+        "src/modules/users/services/users.ts:22",
+        "test/users.spec.ts:8",
+        "test/users.spec.ts:9"
+      ],
+      "tests": [
+        "OrdersService › charges the email of the user",
+        "UsersService › finds a created user"
       ]
     },
     {
@@ -155,7 +169,16 @@
       "file": "src/modules/orders/interfaces/paymentGateway.ts",
       "replace": "amount: number): Receipt;",
       "with": "amount: number, currency: string): Receipt;",
-      "breaks": ["src/modules/orders/services/orders.ts:19 TS2554"]
+      "breaks": ["src/modules/orders/services/orders.ts:19 TS2554"],
+      "touches": [
+        "changed PaymentGateway.charge"
+      ],
+      "usedAt": [
+        "src/modules/orders/services/orders.ts:19"
+      ],
+      "tests": [
+        "OrdersService › charges the email of the user"
+      ]
     },
     {
       "name": "User.email becomes address",
@@ -168,6 +191,34 @@
         "src/modules/users/services/users.ts:12 TS2741",
         "src/modules/users/services/users.ts:22 TS2339",
         "test/users.spec.ts:8 TS2339"
+      ],
+      "touches": [
+        "added User.address",
+        "removed User.email"
+      ],
+      "usedAt": [],
+      "tests": [
+        "OrdersService › charges the email of the user",
+        "UsersService › finds a created user"
+      ]
+    },
+    {
+      "name": "money is written the other way round",
+      "file": "src/common/money.ts",
+      "replace": "`${currency} ${amount.toLocaleString('en')}`",
+      "with": "`${amount.toLocaleString('en')} ${currency}`",
+      "breaks": [],
+      "touches": [
+        "changed formatMoney"
+      ],
+      "usedAt": [
+        "src/modules/orders/services/cardGateway.ts:8",
+        "src/modules/orders/services/orders.ts:18",
+        "test/money.spec.ts:5"
+      ],
+      "tests": [
+        "OrdersService › charges the email of the user",
+        "formatMoney › groups thousands"
       ]
     }
   ],
