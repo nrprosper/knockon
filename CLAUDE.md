@@ -11,7 +11,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 | `crates/git` | Reads and changes Git through the `git` program. No other crate runs it |
 | `crates/daemon` | Socket server, sessions, lifecycle, file watching |
 | `crates/client` | Connects to the daemon and starts it. Shared by every front end |
-| `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, and `tests/` that drive it against real repositories |
+| `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, `code/` for reading source, and `tests/` that drive it against real repositories |
 | `crates/knockon` | The binary, and the only place that wires crates together |
 | `tools/bench` | Measures the targets against the real binary |
 | `tools/engine-compare` | Compares the native and Node engines |
@@ -36,6 +36,8 @@ target/release/knockon target/nest-sample     # try it
 target/release/knockon-bench ui target/nest-sample
 target/release/knockon-bench git target/nest-sample   # large diff, long history
 target/release/knockon-bench usages <git root>
+target/release/knockon-bench code <git root>          # search, definitions, errors in one file
+target/release/knockon-bench problems <git root>      # checks everything, slow on a large repo
 scripts/check-promises.sh                     # no network, no changed files
 pnpm --dir tools/engine-compare fixture       # both engines against the labels
 ```
@@ -48,9 +50,10 @@ pnpm --dir tools/engine-compare fixture       # both engines against the labels
 4. **Never block the interface.** Socket, engine and Git work happen on other threads.
 5. **Never lower a target quietly.** Report the number.
 6. **Keep crate boundaries.** `crates/knockon/tests/boundaries.rs` lists what each crate may use.
-7. **Expected fixture answers are written by hand**, never copied from an engine's output.
-8. **No private code.** Nothing from a private repository goes into this one, including names and benchmark output.
-9. **Ask before adding a dependency.** Pin exact versions.
+7. **Never run a project's own code**, its TypeScript included, before the user allowed it for that project. The daemon enforces this.
+8. **Expected fixture answers are written by hand**, never copied from an engine's output.
+9. **No private code.** Nothing from a private repository goes into this one, including names and benchmark output.
+10. **Ask before adding a dependency.** Pin exact versions.
 
 ## Style
 

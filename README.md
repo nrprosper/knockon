@@ -6,7 +6,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 
 ![Changed files on the left, and the diff of the selected one on the right](docs/images/changes.png)
 
-> **Status: early development.** Today it is a fast Git interface with a TypeScript engine warming up behind it. The features that connect the two arrive one phase at a time.
+> **Status: early development.** Today it is a fast Git interface, with search, definitions, usages and type errors for the code beside it. Next comes the full impact of a change.
 
 ## Roadmap
 
@@ -14,7 +14,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 |---|---|---|
 | 0. Spike | Daemon, protocol, empty interface, engine choice, benchmarks | Done |
 | 1. Git | Changed files, diffs, stage, commit, log, branches, blame | In review |
-| 2. Intelligence | File and symbol search, definition, usages, diagnostics | Planned |
+| 2. Intelligence | File and symbol search, definition, usages, type errors | In review |
 | 3. Impact | Usages, new type errors and affected tests for each change | Planned |
 | 4. NestJS | Module graph, DI providers, routes, guards | Planned |
 | 5. Refactoring | Rename, move, change signature | Planned |
@@ -40,7 +40,9 @@ target/release/knockon ~/code/my-nest-app
 
 | Key | Action |
 |---|---|
-| `1` `2` `3` | Changes, history, branches |
+| `f` | Find a file. `users:42` goes to line 42 |
+| `s` | Find a class, function, method or other symbol |
+| `1` `2` `3` `4` | Changes, history, branches, problems |
 | `j` `k`, arrows, `g` `G` | Move, first, last |
 | `Tab` | Between the list and the diff |
 | `n` `p` | Next and previous change in a diff |
@@ -49,9 +51,22 @@ target/release/knockon ~/code/my-nest-app
 | `c` `C` | Commit here, or write the message in your editor |
 | `e` | Open the file in your editor, at that line |
 | `b` | Who changed each line |
-| `Enter` | Open a commit, or switch branch after a preview |
+| `Enter` | Open what is selected: code at a line of a diff, a commit, or a branch after a preview |
 | `N` | New branch, from the branches screen |
 | `?` `r` `q` | All keys, refresh, quit |
+
+In a file, `h` and `l` move from name to name:
+
+| Key | Action |
+|---|---|
+| `Enter` | Go to the definition. On the definition itself, show the usages |
+| `u` `i` | Usages, implementations |
+| `o` | Everything declared in this file |
+| `Esc` | Back |
+
+![Every usage of a method, with the code beside it](docs/images/usages.png)
+
+**Type errors** in the files you changed show up by themselves. `a` on the problems screen checks the whole project. knockon finds errors with TypeScript 7 and can confirm them with the version your project uses. That runs code from the project's `node_modules`, so knockon asks once per project first.
 
 **Your editor** comes from `$VISUAL`, then `$EDITOR`. Terminal editors such as Neovim, Helix and nano take over the screen until you close them. VS Code, Cursor, Zed, Sublime Text and the JetBrains editors open beside it.
 
