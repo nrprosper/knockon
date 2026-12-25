@@ -1,5 +1,9 @@
+//! Follows the edits in a folder: one thread reads them, another asks what they break.
+
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,8 +18,9 @@ use crate::project::Engine;
 /// Agents write several files in a row, and only the last state is worth checking.
 const QUIET_FOR: Duration = Duration::from_millis(150);
 
-/// Reading a large project takes a while, and edits are shown meanwhile.
+/// Looking takes longer in a large project, so the pause grows with it.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+const PAUSE_PER_LOOK: u32 = 10;
 
 /// A folder whose edits are followed.
 #[derive(Clone)]
@@ -39,16 +44,32 @@ pub struct Patch {
 }
 
 pub struct Checked {
+    /// The edits that were checked. Others may have come since.
+    pub patch: Arc<Vec<u8>>,
     pub impact: ImpactPage,
     pub took: Duration,
 }
 
+/// Which engines answer about a folder.
+#[derive(Clone)]
+pub struct Engines {
+    pub knockon: PathBuf,
+    /// The one of the project, which also answers about its copies.
+    pub shared: Engine,
+    /// For a copy that is set up in another way than the project.
+    pub own: Engine,
+}
+
 /// Follows a folder until it is dropped.
-pub struct Watch(Stopper);
+pub struct Watch {
+    nudge: mpsc::Sender<()>,
+    line: Arc<Line>,
+}
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        self.0.stop();
+        self.line.is_over.store(true, Ordering::Release);
+        self.line.stopper().stop();
     }
 }
 
@@ -70,106 +91,230 @@ impl Folder {
             }
         }
     }
-}
 
-pub fn lock(copy: &Mutex<Copy>) -> std::sync::MutexGuard<'_, Copy> {
-    copy.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-impl Watch {
-    pub fn start(folder: Folder, knockon: PathBuf, engine: &Engine, news: Sender<News>) -> Self {
-        let connection = engine.connect(&folder.root(), &knockon);
-        let stopper = connection.stopper();
-        let edits = Edits {
-            folder,
-            news,
-            seen: None,
-        };
-        let follower = Follower { edits, connection };
-        thread::spawn(move || follower.run());
-        Self(stopper)
+    fn connect(&self, engines: &Engines) -> Connection {
+        match self {
+            Self::Project(repository) => {
+                engines.shared.connect(repository.root(), &engines.knockon)
+            }
+            Self::Copy(copy) => {
+                let (project, root) = {
+                    let copy = lock(copy);
+                    (copy.project().root().to_owned(), copy.root().to_owned())
+                };
+                let connection = engines.shared.connect(&project, &engines.knockon);
+                connection.about_copy(root)
+            }
+        }
     }
 }
 
-/// What is known about the edits of a folder, without any engine.
-struct Edits {
-    folder: Folder,
-    news: Sender<News>,
-    seen: Option<Arc<Vec<u8>>>,
+pub fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-impl Edits {
-    /// Whether there is something new to check.
-    fn look(&mut self) -> Result<bool, AskError> {
-        let bytes = Arc::new(self.folder.patch()?);
-        if self.seen.as_ref() == Some(&bytes) {
-            return Ok(false);
+impl Watch {
+    pub fn start(folder: Folder, engines: Engines, news: Sender<News>) -> Self {
+        let (nudge, nudges) = mpsc::channel();
+        let hear = nudge.clone();
+        let connection = folder.connect(&engines).on_change(move || {
+            let _ = hear.send(());
+        });
+        let line = Arc::new(Line {
+            stopper: Mutex::new(connection.stopper()),
+            latest: Mutex::default(),
+            is_ready: AtomicBool::new(false),
+            is_over: AtomicBool::new(false),
+        });
+        let looker = Looker {
+            folder: folder.clone(),
+            news: news.clone(),
+            nudges,
+            line: line.clone(),
+        };
+        let checker = Checker {
+            folder,
+            engines,
+            connection,
+            news,
+            nudge: nudge.clone(),
+            line: line.clone(),
+        };
+        thread::spawn(move || looker.run());
+        thread::spawn(move || checker.run());
+        Self { nudge, line }
+    }
+
+    /// Something was probably written, so don't wait for the next look.
+    pub fn look(&self) {
+        let _ = self.nudge.send(());
+    }
+
+    /// The code around the edits is different now, so they are checked again.
+    pub fn look_afresh(&self) {
+        *lock(&self.line.latest) = None;
+        self.look();
+    }
+}
+
+/// What the two threads know of each other.
+struct Line {
+    stopper: Mutex<Stopper>,
+    latest: Mutex<Option<Arc<Vec<u8>>>>,
+    /// The daemon reports edits of the project from now on.
+    is_ready: AtomicBool,
+    is_over: AtomicBool,
+}
+
+impl Line {
+    fn stopper(&self) -> Stopper {
+        lock(&self.stopper).clone()
+    }
+
+    fn is_over(&self) -> bool {
+        self.is_over.load(Ordering::Acquire)
+    }
+}
+
+/// Reads the edits, without any engine.
+struct Looker {
+    folder: Folder,
+    news: Sender<News>,
+    nudges: Receiver<()>,
+    line: Arc<Line>,
+}
+
+impl Looker {
+    fn run(self) {
+        while !self.line.is_over() {
+            let started = Instant::now();
+            if let Err(reason) = self.look() {
+                let _ = self.news.try_send(News::Failed(reason));
+            }
+            let pause = LOOK_EVERY.max(started.elapsed() * PAUSE_PER_LOOK);
+            if !self.wait(pause) {
+                return;
+            }
         }
-        self.seen = Some(bytes.clone());
-        let files = DiffFile::parse(&String::from_utf8_lossy(&bytes))
-            .map_err(|error| AskError::Failed(error.to_string()))?;
-        self.tell(News::Changed(Patch { bytes, files }));
-        Ok(true)
+    }
+
+    fn look(&self) -> Result<(), String> {
+        let bytes = self.folder.patch().map_err(|error| error.to_string())?;
+        let mut latest = lock(&self.line.latest);
+        if latest.as_ref().is_some_and(|latest| **latest == bytes) {
+            return Ok(());
+        }
+        let files = DiffFile::parse(&String::from_utf8_lossy(&bytes));
+        let files = files.map_err(|error| error.to_string())?;
+        let bytes = Arc::new(bytes);
+        *latest = Some(bytes.clone());
+        drop(latest);
+        let _ = self.news.try_send(News::Changed(Patch { bytes, files }));
+        self.line.stopper().wake();
+        Ok(())
+    }
+
+    /// Waits for a sign of an edit. Nobody gives one for a copy, so a pause is enough there.
+    fn wait(&self, pause: Duration) -> bool {
+        loop {
+            match self.nudges.recv_timeout(pause) {
+                Ok(()) => {
+                    thread::sleep(QUIET_FOR);
+                    while self.nudges.try_recv().is_ok() {}
+                    return true;
+                }
+                Err(RecvTimeoutError::Disconnected) => return false,
+                Err(RecvTimeoutError::Timeout) => {
+                    let is_told = matches!(self.folder, Folder::Project(_))
+                        && self.line.is_ready.load(Ordering::Acquire);
+                    if !is_told {
+                        return true;
+                    }
+                }
+            }
+            if self.line.is_over() {
+                return false;
+            }
+        }
+    }
+}
+
+/// Asks what the latest edits break.
+struct Checker {
+    folder: Folder,
+    engines: Engines,
+    connection: Connection,
+    news: Sender<News>,
+    nudge: mpsc::Sender<()>,
+    line: Arc<Line>,
+}
+
+impl Checker {
+    fn run(mut self) {
+        if let Err(AskError::Failed(reason)) = self.follow() {
+            self.tell(News::Failed(reason));
+        }
     }
 
     fn tell(&self, news: News) {
         let _ = self.news.try_send(news);
     }
-}
-
-struct Follower {
-    edits: Edits,
-    connection: Connection,
-}
-
-impl Follower {
-    fn run(mut self) {
-        let result = self.follow();
-        if let Err(AskError::Failed(reason)) = result {
-            self.edits.tell(News::Failed(reason));
-        }
-    }
 
     fn follow(&mut self) -> Result<(), AskError> {
-        let edits = &mut self.edits;
-        let mut has_edits = edits.look()?;
-        let mut looked = Instant::now();
-        self.connection.wait_until_ready(&mut |done, total| {
-            edits.tell(News::Reading(done, total));
-            if looked.elapsed() > LOOK_EVERY {
-                has_edits |= edits.look().unwrap_or(false);
-                looked = Instant::now();
-            }
-        })?;
+        self.wait_until_ready()?;
+        self.line.is_ready.store(true, Ordering::Release);
         // Nobody reported the edits from before the engine was there.
-        has_edits |= self.edits.look()?;
+        let _ = self.nudge.send(());
+        let mut checked = None;
         loop {
-            if has_edits {
-                self.check()?;
+            let latest = lock(&self.line.latest).clone();
+            match latest {
+                Some(patch) if !checked.as_ref().is_some_and(|it| Arc::ptr_eq(it, &patch)) => {
+                    self.check(patch.clone())?;
+                    checked = Some(patch);
+                }
+                _ => self.connection.wait_for_change()?,
             }
-            self.connection.wait_for_change()?;
-            thread::sleep(QUIET_FOR);
-            has_edits = self.edits.look()?;
         }
     }
 
-    fn check(&mut self) -> Result<(), AskError> {
+    fn wait_until_ready(&self) -> Result<(), AskError> {
+        self.connection
+            .wait_until_ready(&mut |done, total| self.tell(News::Reading(done, total)))
+    }
+
+    fn check(&mut self, patch: Arc<Vec<u8>>) -> Result<(), AskError> {
         let started = Instant::now();
-        let root = self.edits.folder.root();
+        let root = self.folder.root();
         let project = Project {
             base: root.clone(),
             root,
         };
-        let question = Question::Impact(ImpactScope::Uncommitted);
-        match ask(question, &project, &mut self.connection) {
+        let question = || Question::Impact(ImpactScope::Uncommitted);
+        let mut answer = ask(question(), &project, &mut self.connection);
+        if matches!(answer, Err(AskError::NeedsOwnEngine(_))) {
+            let own = &self.engines.own;
+            self.connection = own.connect(&project.root, &self.engines.knockon);
+            *lock(&self.line.stopper) = self.connection.stopper();
+            // It may have ended while there was nobody to stop.
+            if self.line.is_over() {
+                return Err(AskError::Stopped);
+            }
+            self.wait_until_ready()?;
+            answer = ask(question(), &project, &mut self.connection);
+        }
+        match answer {
             Ok(Answer::Impact { impact, .. }) => {
                 let took = started.elapsed();
-                self.edits
-                    .tell(News::Checked(Box::new(Checked { impact, took })));
+                self.tell(News::Checked(Box::new(Checked {
+                    patch,
+                    impact,
+                    took,
+                })));
             }
             Ok(_) => {}
             // One refused question says nothing about the next.
-            Err(AskError::Failed(reason)) => self.edits.tell(News::Failed(reason)),
+            Err(AskError::Failed(reason)) => self.tell(News::Failed(reason)),
             Err(error) => return Err(error),
         }
         Ok(())

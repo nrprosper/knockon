@@ -4,8 +4,10 @@ mod desk;
 mod findings;
 mod frame;
 mod pane;
+mod project;
 mod side;
 mod task;
+mod tasks;
 
 use gpui_kit::{App, KeyBinding, actions};
 
@@ -16,6 +18,9 @@ actions!(
     [
         Quit,
         NextMode,
+        NewTask,
+        NextTask,
+        PreviousTask,
         StopAgent,
         ShowAgent,
         ShowYours,
@@ -32,6 +37,9 @@ pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-q", Quit, Some("Desk")),
         KeyBinding::new("shift-tab", NextMode, Some("Desk")),
+        KeyBinding::new("ctrl-n", NewTask, Some("Desk")),
+        KeyBinding::new("ctrl-tab", NextTask, Some("Desk")),
+        KeyBinding::new("ctrl-shift-tab", PreviousTask, Some("Desk")),
         KeyBinding::new("escape", StopAgent, Some("Desk")),
         KeyBinding::new("alt-1", ToggleClaude, Some("Desk")),
         KeyBinding::new("alt-2", ToggleFindings, Some("Desk")),

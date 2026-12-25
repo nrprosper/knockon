@@ -217,7 +217,7 @@ impl Daemon {
                     moved,
                 }))
             }
-            Query::Status | Query::Unknown => Vec::new(),
+            Query::Status | Query::InCopy { .. } | Query::Unknown => Vec::new(),
         }
     }
 

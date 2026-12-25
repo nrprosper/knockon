@@ -4,4 +4,4 @@ mod messages;
 mod server;
 mod tools;
 
-pub use server::serve;
+pub use server::{Daemon, serve};

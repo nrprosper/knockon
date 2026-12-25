@@ -1,23 +1,20 @@
+use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::{fs, mem};
 
 use crate::repository::{path, text};
 use crate::{GitError, Repository};
 
 const PACKAGES: &str = "node_modules";
-const MESSAGE: &str = "Where the work in this copy starts";
 
 /// The project as it was at some moment, in a folder of its own where somebody else can work.
 #[derive(Clone, Debug)]
 pub struct Copy {
-    original: Repository,
-    copy: Repository,
-    /// The commit that the work is compared with.
-    base: String,
-    earlier: Vec<String>,
+    pub(crate) original: Repository,
+    pub(crate) copy: Repository,
+    pub(crate) base: String,
     /// Installed packages, which are shared with the project.
-    shared: Vec<PathBuf>,
+    pub(crate) shared: Vec<PathBuf>,
 }
 
 impl Repository {
@@ -36,13 +33,11 @@ impl Repository {
             original: self.clone(),
             copy,
             base,
-            earlier: Vec::new(),
             shared,
         };
         if !edits.is_empty() {
             made.copy.take_over(&edits)?;
-            made.settle()?;
-            made.earlier.clear();
+            made.start_from_project()?;
         }
         Ok(made)
     }
@@ -71,6 +66,16 @@ impl Copy {
         self.copy.root()
     }
 
+    /// The commit that the work is compared with.
+    pub fn start(&self) -> &str {
+        &self.base
+    }
+
+    /// The project that this is a copy of.
+    pub fn project(&self) -> &Repository {
+        &self.original
+    }
+
     /// Everything that is different from the start, new files and commits included.
     pub fn patch(&self) -> Result<Vec<u8>, GitError> {
         self.copy.patch_since(&self.base, &self.shared)
@@ -85,30 +90,13 @@ impl Copy {
         self.copy.read(command.arg(&self.base)).map(drop)
     }
 
-    /// Starts from here: what was done until now no longer counts as a difference.
-    pub fn settle(&mut self) -> Result<(), GitError> {
+    pub(crate) fn stage_everything(&self) -> Result<(), GitError> {
         self.copy.read(&mut self.copy.git(["add", "--all"]))?;
-        if !self.shared.is_empty() {
-            let mut command = self.copy.git(["update-index", "--force-remove", "--"]);
-            self.copy.read(command.args(&self.shared))?;
+        if self.shared.is_empty() {
+            return Ok(());
         }
-        let mut command = self.copy.git(["-c", "core.hooksPath=/dev/null"]);
-        command.args(["-c", "commit.gpgSign=false", "-c", "user.name=knockon"]);
-        command.args(["-c", "user.email=knockon@localhost", "commit", "--quiet"]);
-        command.args(["--no-verify", "--allow-empty", "--message", MESSAGE]);
-        self.copy.read(&mut command)?;
-        let head = self.head()?;
-        let base = mem::replace(&mut self.base, head);
-        self.earlier.push(base);
-        Ok(())
-    }
-
-    /// Takes the last [`Self::settle`] back.
-    pub fn unsettle(&mut self) -> Result<(), GitError> {
-        if let Some(base) = self.earlier.pop() {
-            self.base = base;
-        }
-        self.gather()
+        let mut command = self.copy.git(["update-index", "--force-remove", "--"]);
+        self.copy.read(command.args(&self.shared)).map(drop)
     }
 
     fn head(&self) -> Result<String, GitError> {

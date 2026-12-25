@@ -20,7 +20,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 | `crates/mcp` | The server for coding agents, `knockon mcp`. Never writes, and never sends `Query::Apply` or `Query::SetTrust` |
 | `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, `code/` for reading source, and `tests/` that drive it against real repositories |
 | `crates/knockon` | The binary, and the only place that wires crates together |
-| `desktop/` | The desktop app, which runs an agent in a copy. It stays next to the terminal version. A workspace of its own, see [its README](desktop/README.md) |
+| `desktop/` | The desktop app, which runs several agents, each in a copy. `src/window/project.rs` is what moves between copies and the project. It stays next to the terminal version. A workspace of its own, see [its README](desktop/README.md) |
 | `tools/bench` | Measures the targets against the real binary |
 | `tools/engine-compare` | Compares the native and Node engines |
 | `fixtures/nest-sample` | Sample NestJS app. `expected.json` is labelled by hand |
@@ -49,6 +49,7 @@ target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>          # search, definitions, errors in one file
 target/release/knockon-bench agents <git root>        # commands and the MCP server
 target/release/knockon-bench impact <git root>        # edits files and puts them back. Refuses a project with changes
+target/release/knockon-bench copies <git root>        # the same edits in three copies. Makes worktrees
 target/release/knockon-bench nest <git root>          # edits files like impact does
 target/release/knockon-bench refactor <git root>      # writes one rename and undoes it. Refuses a project with changes
 target/release/knockon-bench problems <git root>      # checks everything, slow on a large repo

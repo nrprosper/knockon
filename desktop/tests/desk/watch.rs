@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::base::async_util::{Receiver, unbounded};
 use knockon_desktop::project::Engine;
-use knockon_desktop::watch::{Folder, News, Watch};
+use knockon_desktop::watch::{Engines, Folder, News, Watch};
 use knockon_git::Repository;
 
 use crate::sandbox::Sandbox;
@@ -37,12 +37,16 @@ fn an_edit_from_before_the_engine_was_there_is_seen() {
     let sandbox = Sandbox::new("early");
     let (sender, news) = unbounded();
     let folder = Folder::Project(Repository::new(sandbox.project()));
-    let (engine, knockon) = (Engine::default(), late(&sandbox));
-    let _watch = Watch::start(folder, knockon, &engine, sender);
+    let engines = Engines {
+        knockon: late(&sandbox),
+        shared: Engine::default(),
+        own: Engine::default(),
+    };
+    let _watch = Watch::start(folder, engines.clone(), sender);
     assert_eq!(next_edits(&news), 0);
     fs::write(sandbox.project().join("early.ts"), "export {};\n").unwrap();
     assert_eq!(next_edits(&news), 1);
     fs::write(sandbox.project().join("later.ts"), "export {};\n").unwrap();
     assert_eq!(next_edits(&news), 2);
-    engine.stop();
+    engines.shared.stop();
 }

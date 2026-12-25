@@ -626,6 +626,7 @@ name = "knockon-bench"
 version = "0.1.0"
 dependencies = [
  "knockon-client",
+ "knockon-git",
  "knockon-protocol",
  "rustix",
  "serde_json",

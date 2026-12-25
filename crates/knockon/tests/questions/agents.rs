@@ -1,4 +1,8 @@
+use std::ffi::OsStr;
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -29,9 +33,13 @@ fn meta() -> Value {
 
 impl Agent {
     fn start(sample: &Sample) -> Self {
+        Self::start_in(sample, &[sample.root.as_os_str()])
+    }
+
+    fn start_in(sample: &Sample, arguments: &[&OsStr]) -> Self {
         let mut child = shared::knockon(&sample.folder)
             .arg("mcp")
-            .arg(&sample.root)
+            .args(arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -208,6 +216,80 @@ fn an_agent_hears_what_its_last_edit_breaks() {
         let expected = format!("{place}  {code}");
         assert!(broken.contains(&expected), "{expected} in {broken}");
     }
+}
+
+#[test]
+fn agents_in_copies_share_the_engine_and_see_only_their_own_edits() {
+    let sample = Sample::new("mcp-copies");
+    let label = &labels("changes")[0];
+    let (file, old, new) = (
+        text(label, "file"),
+        text(label, "replace"),
+        text(label, "with"),
+    );
+    let folders = ["one", "two"].map(|name| sample.folder.join(name));
+    let mut agents = folders.each_ref().map(|folder| {
+        sample.git(&[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            folder.to_str().unwrap(),
+        ]);
+        symlink(
+            sample.root.join("node_modules"),
+            folder.join("node_modules"),
+        )
+        .unwrap();
+        let copy_of = OsStr::new("--copy-of");
+        let arguments = [folder.as_os_str(), copy_of, sample.root.as_os_str()];
+        Agent::start_in(&sample, &arguments)
+    });
+    let edit = |folder: &Path, file: &str, old: &str, new: &str| {
+        let text = fs::read_to_string(folder.join(file)).unwrap();
+        assert!(text.contains(old));
+        fs::write(folder.join(file), text.replacen(old, new, 1)).unwrap();
+    };
+    edit(&folders[0], file, old, new);
+    let broken = agents[0].ask("check_impact", json!({}));
+    for expected in texts(&label["breaks"]) {
+        let (place, code) = expected.split_once(' ').unwrap();
+        let expected = format!("{place}  {code}");
+        assert!(broken.contains(&expected), "{expected} in {broken}");
+    }
+    let calm = agents[1].ask("check_impact", json!({}));
+    assert!(calm.contains("no code has changed"), "{calm}");
+    sample.assert_untouched();
+    let has_own = |folder: &PathBuf| sample.has_daemon(folder);
+    assert_eq!(folders.each_ref().map(has_own), [false, false]);
+
+    // Other compiler options can't be shared.
+    edit(
+        &folders[1],
+        "tsconfig.json",
+        "\"src\", \"test\"",
+        "\"test\", \"src\"",
+    );
+    let calm = agents[1].ask("check_files", json!({ "files": ["src/main.ts"] }));
+    assert!(calm.starts_with("No errors"), "{calm}");
+    assert_eq!(folders.each_ref().map(has_own), [false, true]);
+    shared::stop_daemon_of(&sample.folder, &folders[1]);
+}
+
+#[test]
+fn a_folder_of_another_repository_is_no_copy() {
+    let (sample, other) = (Sample::new("mcp-mine"), Sample::new("mcp-other"));
+    let arguments = [
+        other.root.as_os_str(),
+        OsStr::new("--copy-of"),
+        sample.root.as_os_str(),
+    ];
+    let mut agent = Agent::start_in(&sample, &arguments);
+    let (said, is_error) = agent.call("check_impact", json!({}));
+    assert!(
+        is_error && said.contains("is no copy of this project"),
+        "{said}"
+    );
 }
 
 #[test]

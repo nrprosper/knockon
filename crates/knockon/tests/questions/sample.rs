@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 
+use knockon_protocol::Endpoint;
 use serde_json::Value;
 
 use crate::shared;
@@ -99,6 +100,12 @@ impl Sample {
     pub fn json(&self, words: &[&str]) -> Value {
         let said = self.ask(&[words, &["--json"]].concat());
         serde_json::from_str(&said.output).unwrap_or_else(|_| panic!("{words:?}: {said:?}"))
+    }
+
+    pub fn has_daemon(&self, root: &Path) -> bool {
+        Endpoint::new(&self.folder.join("runtime"), root)
+            .socket
+            .exists()
     }
 
     /// Asks in a terminal, where somebody types an answer.

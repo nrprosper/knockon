@@ -1,6 +1,7 @@
 //! Keeps one project's code engine warm and serves it over a Unix socket.
 
 mod answers;
+mod copies;
 mod edits;
 mod error;
 mod lifecycle;

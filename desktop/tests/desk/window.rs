@@ -10,7 +10,7 @@ use gpui_kit::{
 use knockon_desktop::agent::Entry;
 use knockon_desktop::window::{self, Desk};
 
-use crate::sandbox::{SERVICE, Sandbox};
+use crate::sandbox::{CONTROLLER, SERVICE, Sandbox};
 
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
@@ -91,6 +91,10 @@ impl Screen {
     fn click(&mut self, id: impl Into<ElementId>) {
         let id = id.into();
         self.see(|window, cx| window.click(id, cx));
+    }
+
+    fn press(&mut self, key: &str) {
+        self.see(|window, cx| window.press(key, cx));
     }
 
     fn write(&mut self, text: &str) {
@@ -190,6 +194,114 @@ fn a_patch_that_no_longer_fits_is_refused(cx: &mut TestAppContext) {
     });
     assert_eq!(sandbox.service(), mine);
     assert_eq!(screen.label("undo"), None);
+    assert_eq!(screen.label("accept"), None);
+
+    // The agent gets both versions, and the project still has only one.
+    screen.click("merge");
+    screen.wait_for("message", |screen| {
+        let said = screen.said();
+        let mut said = said.iter().rev();
+        said.any(|entry| matches!(entry, Entry::You(text) if text.contains("conflict marks")))
+    });
+    let copy = sandbox.copies().join("project-1").join(SERVICE);
+    let marked = fs::read_to_string(copy).unwrap();
+    assert!(marked.contains("findUser(id") && marked.contains("findById(id"));
+    assert!(marked.contains("<<<<<<<"));
+    assert_eq!(sandbox.service(), mine);
+}
+
+#[gpui_kit::test]
+fn tasks_side_by_side_share_an_engine_and_hear_of_each_other(cx: &mut TestAppContext) {
+    let sandbox = Sandbox::new("tasks");
+    let mut screen = Screen::open(&sandbox, cx);
+    screen.write(&format!("edit {SERVICE}"));
+    screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
+    screen.click(choice(1));
+    screen.wait_for_verdict();
+    assert_eq!(screen.label(row("task", 0)), None, "one task needs no list");
+
+    // The second agent calls a method that only the first one made.
+    screen.press("ctrl-n");
+    screen.write(&format!("edit {CONTROLLER}"));
+    screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
+    let is_missing = |screen: &mut Screen| {
+        let findings = screen.findings();
+        findings
+            .iter()
+            .any(|row| row.contains("'findById' does not exist"))
+    };
+    screen.wait_for("error", is_missing);
+    let first = format!("edit {SERVICE}: Breaks ");
+    assert!(screen.label(row("task", 0)).unwrap().starts_with(&first));
+    let second = format!("edit {CONTROLLER}: Asks you");
+    assert_eq!(screen.label(row("task", 1)).unwrap(), second);
+    assert_eq!(sandbox.engines(), ["project"]);
+
+    // What was typed stays with its task.
+    screen.see(|window, cx| window.input("later", cx));
+    screen.press("ctrl-tab");
+    assert!(format!("{:?}", screen.said()).contains(SERVICE));
+    screen.wait_for_verdict();
+    screen.click("accept");
+    screen.wait_for("way back", |screen| screen.label("undo").is_some());
+
+    // The second one is still at work, so its copy waits until it's done.
+    let copied = sandbox.copies().join("project-2").join(SERVICE);
+    let in_copy = || fs::read_to_string(&copied).unwrap();
+    assert!(!in_copy().contains("findById"));
+    screen.click(row("task", 1));
+    screen.click(choice(1));
+    screen.wait_for("news in the copy", |_| in_copy().contains("findById"));
+    screen.wait_for("better verdict", |screen| {
+        let is_checked = screen.label("accept").as_deref() != Some("Accept unchecked");
+        is_checked && !is_missing(screen)
+    });
+    screen.see(|window, cx| window.press("enter", cx));
+    screen.wait_for("message", |screen| {
+        let said = screen.said();
+        said.iter()
+            .any(|entry| *entry == Entry::You("later".to_owned()))
+    });
+}
+
+#[gpui_kit::test]
+fn a_closed_task_takes_its_copy_with_it(cx: &mut TestAppContext) {
+    let sandbox = Sandbox::new("closed");
+    let mut screen = Screen::open(&sandbox, cx);
+    screen.press("ctrl-n");
+    assert_eq!(
+        screen.label(row("task", 1)),
+        None,
+        "an unused task is there already"
+    );
+    screen.write("edit nothing.ts");
+    screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
+    let copy = sandbox.copies().join("project-1");
+    screen.press("ctrl-n");
+    assert_eq!(
+        screen.label(row("task", 1)).unwrap(),
+        "New task: Not started"
+    );
+    assert_eq!(
+        screen.label(row("close-task", 0)),
+        None,
+        "its agent still works"
+    );
+
+    screen.press("ctrl-tab");
+    screen.click(choice(1));
+    screen.wait_for("end", |screen| {
+        screen
+            .label(row("task", 0))
+            .unwrap()
+            .ends_with("No changes")
+    });
+    // The button is there for whoever points at the row.
+    screen.see(|window, cx| window.hover(row("task", 0), cx));
+    screen.click(row("close-task", 0));
+    screen.wait_for("empty folder", |_| !copy.exists());
+    assert_eq!(screen.label(row("task", 1)), None);
+    assert!(screen.said().is_empty());
 }
 
 #[gpui_kit::test]
@@ -247,18 +359,14 @@ fn the_mode_on_the_screen_is_the_one_in_effect(cx: &mut TestAppContext) {
 fn a_hidden_panel_comes_back_for_a_question(cx: &mut TestAppContext) {
     let sandbox = Sandbox::new("panels");
     let mut screen = Screen::open(&sandbox, cx);
-    let press = |screen: &mut Screen, key: &str| {
-        let key = key.to_owned();
-        screen.see(move |window, cx| window.press(&key, cx));
-    };
-    press(&mut screen, "alt-1");
+    screen.press("alt-1");
     assert_eq!(screen.label("mode"), None);
     // The text box had the keyboard, and the keys still work without it.
-    press(&mut screen, "alt-1");
+    screen.press("alt-1");
     assert!(screen.label("mode").is_some());
 
     screen.write(&format!("edit {SERVICE}"));
-    press(&mut screen, "alt-1");
+    screen.press("alt-1");
     assert_eq!(screen.label("mode"), None);
     screen.wait_for("question", |screen| screen.label(choice(1)).is_some());
     screen.click(choice(1));
@@ -273,7 +381,36 @@ fn a_hidden_panel_comes_back_for_a_question(cx: &mut TestAppContext) {
     assert!(screen.findings().is_empty());
 }
 
+/// A part of the list of tasks. The first one that was made is number 0.
+fn row(part: &'static str, number: usize) -> (&'static str, usize) {
+    (part, number)
+}
+
 /// One of the answers to a question of the agent.
 fn choice(number: usize) -> (&'static str, usize) {
     ("choice", number)
+}
+
+#[gpui_kit::test]
+fn a_task_goes_on_with_another_agent_when_the_first_one_is_gone(cx: &mut TestAppContext) {
+    let sandbox = Sandbox::new("gone");
+    let mut screen = Screen::open(&sandbox, cx);
+    screen.write(&format!("edit {SERVICE}"));
+    screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
+    screen.click(choice(1));
+    screen.wait_for_verdict();
+
+    screen.write("crash");
+    let has = |screen: &mut Screen, text: &str| format!("{:?}", screen.said()).contains(text);
+    screen.wait_for("note", |screen| has(screen, "The agent stopped"));
+    screen.write(&format!("edit {CONTROLLER}"));
+    screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
+    assert!(has(&mut screen, "This is another agent"));
+
+    // The new one works in the same copy.
+    let copies = fs::read_dir(sandbox.copies()).unwrap();
+    assert_eq!(copies.count(), 1);
+    let copy = sandbox.copies().join("project-1");
+    let service = fs::read_to_string(copy.join(SERVICE)).unwrap();
+    assert!(service.contains("findById"));
 }

@@ -92,7 +92,7 @@ fn find(variable: &str, name: &str) -> Option<PathBuf> {
     })
 }
 
-/// The engine of one folder. A daemon that was started here ends with this.
+/// The engine of one folder. It ends with this if it was started here.
 #[derive(Clone, Default)]
 pub struct Engine(Arc<Mutex<Option<Child>>>);
 

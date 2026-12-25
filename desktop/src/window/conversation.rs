@@ -26,6 +26,7 @@ impl Desk {
         v_flex()
             .size_full()
             .child(self.tool_header(Tool::Claude, "Claude".into_any_element(), cx))
+            .children(self.task_list(cx))
             .child(div().flex_1().min_h_0().child(reused(&self.story_pane)))
             .children(self.activity(cx))
             .children(self.question(cx))
@@ -35,7 +36,7 @@ impl Desk {
 
     /// Everything above the text box.
     pub(super) fn story_so_far(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.story.entries.is_empty() {
+        if self.story().entries.is_empty() {
             self.introduction(cx).into_any_element()
         } else {
             self.messages(cx).into_any_element()
@@ -62,12 +63,14 @@ impl Desk {
 
     fn messages(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let desk = cx.entity().downgrade();
-        MessageScroller::new("messages", self.scroller.clone(), move |index, _, cx| {
+        let task = self.task();
+        let (id, scroller) = (("messages", task.id), task.scroller.clone());
+        MessageScroller::new(id, scroller, move |index, _, cx| {
             let row = desk.upgrade().and_then(|desk| {
-                let desk = desk.read(cx);
-                let entries = &desk.story.entries;
+                let task = desk.read(cx).task();
+                let entries = &task.story.entries;
                 let is_after_step = index > 0 && matches!(entries[index - 1], Entry::Step(_));
-                let root = desk.task.as_ref().map(|task| task.side.root.as_path());
+                let root = task.side().map(|side| side.root.as_path());
                 Some(entry(index, entries.get(index)?, is_after_step, root, cx))
             });
             row.unwrap_or_else(|| div().into_any_element())
@@ -78,16 +81,13 @@ impl Desk {
 
     /// What the agent does right now.
     fn activity(&self, _: &mut Context<Self>) -> Option<impl IntoElement> {
-        let is_starting = self.task.as_ref().is_none_or(|task| task.name.is_none());
-        let is_asking = self
-            .task
-            .as_ref()
-            .is_some_and(|task| !task.permissions.is_empty());
-        let text = match self.story.state {
+        let task = self.task();
+        let text = match task.story.state {
+            _ if !task.permissions.is_empty() => return None,
+            _ if task.is_working && task.work.is_none() => "Copying the project",
+            _ if task.is_working => "Updating the copy",
             State::Idle | State::Writing => return None,
-            _ if is_asking => return None,
-            _ if self.is_working => "Copying the project",
-            _ if is_starting => "Starting Claude",
+            _ if task.name.is_none() => "Starting Claude",
             State::Thinking => "Thinking",
             State::Busy => "Working",
         };
@@ -101,7 +101,7 @@ impl Desk {
     }
 
     fn question(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let permission = self.task.as_ref()?.permissions.front()?;
+        let permission = self.task().permissions.front()?;
         let choices = permission
             .choices
             .iter()
@@ -156,10 +156,7 @@ impl Desk {
     }
 
     fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(task) = &mut self.task else {
-            return;
-        };
-        if let Some(permission) = task.permissions.pop_front() {
+        if let Some(permission) = self.task_mut().permissions.pop_front() {
             match permission.choices.get(index).cloned() {
                 Some(choice) => permission.choose(&choice),
                 None => permission.cancel(),
@@ -170,7 +167,7 @@ impl Desk {
 
     fn mode_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let desk = cx.entity().downgrade();
-        let modes = self.modes.clone();
+        let modes = self.task().modes.clone();
         Button::new("mode")
             .small()
             .ghost()
@@ -206,7 +203,7 @@ impl Desk {
     }
 
     fn composer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_running = self.story.is_running();
+        let is_running = self.story().is_running();
         let is_empty = self.composer.read(cx).value().trim().is_empty();
         let button = if is_running {
             Button::new("stop")
@@ -218,7 +215,7 @@ impl Desk {
                 .primary()
                 .icon(IconName::ArrowUp)
                 .tooltip("Send")
-                .disabled(is_empty || self.is_working)
+                .disabled(is_empty || self.task().is_working)
                 .on_click(cx.listener(|desk, _, window, cx| desk.send(window, cx)))
         };
         v_flex()

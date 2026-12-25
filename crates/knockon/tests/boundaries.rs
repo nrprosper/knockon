@@ -73,7 +73,10 @@ const ALLOWED: [(&str, &[&str]); 15] = [
             "knockon-tui",
         ],
     ),
-    ("knockon-bench", &["knockon-client", "knockon-protocol"]),
+    (
+        "knockon-bench",
+        &["knockon-client", "knockon-git", "knockon-protocol"],
+    ),
 ];
 
 #[test]

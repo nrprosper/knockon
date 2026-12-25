@@ -44,6 +44,8 @@ The interface holds no code intelligence. It asks Git directly, so Git keeps wor
 - **Warm search.** The first symbol search builds an index, so the daemon runs one as soon as the project is loaded.
 - **No downloads.** By default the server runs `npm install` to fetch type packages. A setting turns this off, and an empty `PATH` makes it impossible.
 
+- **Copies as versions.** An agent's copy is an unsaved version of the project: its edited files on top of what is loaded. Paths and lines are translated both ways. The last four versions stay loaded until a file changes. A folder that isn't a copy of the project is refused, and a copy with another `tsconfig.json` needs an engine of its own.
+
 ## Impact
 
 The `impact` crate compares the edits with an older version: the last commit, or where the branch started. The engine holds both versions at once, and reads the old one from memory.
@@ -132,6 +134,7 @@ Errors come from TypeScript 7 first. The version in the project's `node_modules`
 The `git` crate runs the `git` program and reads its machine formats.
 
 - **Safe to read.** Reading takes no locks and downloads nothing. The user's colour, prefix and external diff settings can't change the output.
+- **Copies catch up.** The project's changes are merged into a copy with `git merge-tree`, which needs Git 2.40. If both changed the same lines, the copy stays as it is until the user asks for conflict marks.
 - **Exact bytes.** Diffs are kept as Git printed them, so one hunk can be staged from any file, whatever its name, encoding or line endings.
 - **The user's own Git for commits.** Hooks, signing and identity work as they do in a shell.
 - **Nothing discards work.** There is no command that throws away changes, and Git itself refuses a switch that would overwrite them.

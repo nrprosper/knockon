@@ -1,6 +1,6 @@
 //! Looks at code that isn't on disk, such as the version of the last commit.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use knockon_protocol::{Location, Problem};
@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::answers::items;
 use super::engine::NativeEngine;
+use super::kept::Snapshot;
 use super::problems::is_code;
 use super::syntax::{Offsets, Tree};
 use crate::{Cancel, EngineError, Position, Version};
@@ -22,22 +23,32 @@ impl NativeEngine {
         files: &[PathBuf],
         cancel: &Cancel,
     ) -> Result<Vec<Problem>, EngineError> {
-        let exists = |file: &&PathBuf| !version.missing.contains(file);
-        let files: Vec<_> = files.iter().filter(exists).cloned().collect();
         let mut problems = Vec::new();
-        let (known, new): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| file.exists());
-        let mut projects = self.by_config(&known);
-        for file in new.into_iter().filter(|file| is_code(file)) {
-            if let Some(config) = self.config_around(&file) {
-                projects.entry(config).or_default().push(file);
-            }
-        }
+        let projects = self.by_config_in(version, files);
         for (config, files) in projects {
             problems.extend(self.in_version(version, &config, cancel, |project| {
                 self.diagnostics(project.names.clone(), Some(&files), cancel)
             })?);
         }
         Ok(problems)
+    }
+
+    /// A new file isn't part of a project yet, so it goes to the one that it would join.
+    fn by_config_in(
+        &self,
+        version: &Version,
+        files: &[PathBuf],
+    ) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+        let exists = |file: &&PathBuf| !version.missing.contains(file);
+        let files = files.iter().filter(exists).cloned();
+        let (known, new): (Vec<_>, Vec<_>) = files.partition(|file| file.exists());
+        let mut projects = self.by_config(&known);
+        for file in new.into_iter().filter(|file| is_code(file)) {
+            if let Some(config) = self.config_around(&file) {
+                projects.entry(config).or_default().push(file);
+            }
+        }
+        projects
     }
 
     pub(super) fn find_usages(
@@ -48,7 +59,7 @@ impl NativeEngine {
         cancel: &Cancel,
     ) -> Result<Vec<Vec<Location>>, EngineError> {
         let mut found = vec![Vec::new(); places.len()];
-        for config in self.by_config(among).into_keys() {
+        for config in self.by_config_in(version, among).into_keys() {
             self.in_version(version, &config, cancel, |project| {
                 for (place, found) in places.iter().zip(&mut found) {
                     found.extend(project.usages(place)?);
@@ -71,7 +82,7 @@ impl NativeEngine {
     ) -> Result<Vec<Option<String>>, EngineError> {
         let mut found = vec![None; places.len()];
         let files: Vec<_> = places.iter().map(|place| place.file.clone()).collect();
-        for (config, files) in self.by_config(&files) {
+        for (config, files) in self.by_config_in(version, &files) {
             self.in_version(version, &config, cancel, |project| {
                 for (place, found) in places.iter().zip(&mut found) {
                     if files.contains(&place.file) {
@@ -84,7 +95,7 @@ impl NativeEngine {
         Ok(found)
     }
 
-    /// Makes a copy of a project in which some files are different. Nothing else sees it.
+    /// Asks about a project in which some files are different. Nothing else sees that.
     pub(super) fn in_version<T>(
         &self,
         version: &Version,
@@ -92,6 +103,24 @@ impl NativeEngine {
         cancel: &Cancel,
         action: impl FnOnce(&mut Project<'_>) -> Result<T, EngineError>,
     ) -> Result<T, EngineError> {
+        if version.texts.is_empty() && version.missing.is_empty() {
+            return self.with_snapshot(config, |current| {
+                let project = project_of(current, config);
+                let names = json!({ "snapshot": current["snapshot"], "project": project });
+                action(&mut Project::new(self, names, version, cancel))
+            });
+        }
+        let make = || self.load_version(version, config, cancel);
+        let snapshot = self.kept.find_or_make(version, config, make)?;
+        action(&mut Project::new(self, snapshot.names(), version, cancel))
+    }
+
+    fn load_version(
+        &self,
+        version: &Version,
+        config: &Path,
+        cancel: &Cancel,
+    ) -> Result<Snapshot, EngineError> {
         let (created, changed): (Vec<_>, Vec<_>) =
             version.texts.keys().partition(|file| !file.exists());
         let changes = json!({
@@ -108,28 +137,18 @@ impl NativeEngine {
             "ensurePrograms": [config],
         });
         self.with_snapshot(config, |current| {
-            if version.texts.is_empty() && version.missing.is_empty() {
-                let project = project_of(current, config);
-                let names = json!({ "snapshot": current["snapshot"], "project": project });
-                return action(&mut Project::new(self, names, version, cancel));
-            }
             let params = json!({ "snapshot": current["snapshot"], "changes": changes });
             let copy = self.api.request("updateSnapshot", &params, cancel)?;
             // The copy only names the projects that became different.
             let project = project_of(&copy, config).or_else(|| project_of(current, config));
-            let result = match project {
-                Some(project) => {
-                    let names = json!({ "snapshot": copy["snapshot"], "project": project });
-                    action(&mut Project::new(self, names, version, cancel))
-                }
-                None => Err(EngineError::Reported(format!(
-                    "{} isn't loaded",
-                    config.display()
-                ))),
-            };
-            let name = json!({ "snapshot": copy["snapshot"] });
-            self.api.request("release", &name, &Cancel::default())?;
-            result
+            let project = project.cloned().unwrap_or_default();
+            let is_loaded = !project.is_null();
+            let snapshot = Snapshot::new(self.api.clone(), copy["snapshot"].clone(), project);
+            if is_loaded {
+                return Ok(snapshot);
+            }
+            let reason = format!("{} isn't loaded", config.display());
+            Err(EngineError::Reported(reason))
         })
     }
 }
@@ -249,6 +268,15 @@ impl<'a> Project<'a> {
                 continue;
             };
             let file = Path::new(path);
+            // The word `constructor` has no node of its own.
+            if node == 0 {
+                found.extend((file == place.file).then(|| Location {
+                    file: file.to_owned(),
+                    line: place.line,
+                    column: place.column,
+                }));
+                continue;
+            }
             let Some((tree, offsets)) = self.file(file)? else {
                 continue;
             };

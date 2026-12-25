@@ -17,7 +17,10 @@ use gpui_kit::{
 
 use super::pane::reused;
 use super::side::{Progress, Whose};
-use super::{Desk, NextMode, Quit, ShowAgent, ShowYours, StopAgent, ToggleClaude, ToggleFindings};
+use super::{
+    Desk, NewTask, NextMode, NextTask, PreviousTask, Quit, ShowAgent, ShowYours, StopAgent,
+    ToggleClaude, ToggleFindings,
+};
 
 /// A panel at the side that an icon opens and closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +64,8 @@ impl Desk {
             .pr_1()
             .justify_between()
             .child(title)
+            .child(div().flex_1())
+            .children((tool == Tool::Claude).then(|| self.new_task_button(cx)))
             .child(
                 Button::new(("hide", tool as usize))
                     .small()
@@ -117,7 +122,7 @@ impl Desk {
         };
         let is_open = self.is_open(tool);
         let has_news = match tool {
-            Tool::Claude => false,
+            Tool::Claude => self.has_hidden_question(),
             Tool::Findings => self.side().findings.broken > 0,
         };
         v_flex().w_10().flex_none().items_center().pt_1().child(
@@ -149,7 +154,10 @@ impl Desk {
                             .right_1()
                             .size_1p5()
                             .rounded_full()
-                            .bg(cx.theme().danger),
+                            .bg(match tool {
+                                Tool::Claude => cx.theme().warning,
+                                Tool::Findings => cx.theme().danger,
+                            }),
                     )
                 })
                 .on_click(cx.listener(move |desk, _, window, cx| desk.toggle(tool, window, cx))),
@@ -232,13 +240,24 @@ impl Render for Desk {
             .on_action(|_: &Quit, _, cx| cx.quit())
             .on_action(cx.listener(|desk, _: &StopAgent, _, cx| desk.stop(cx)))
             .on_action(cx.listener(|desk, _: &NextMode, _, cx| desk.switch_to_next(cx)))
-            .on_action(cx.listener(|desk, _: &ShowAgent, _, cx| desk.show(Whose::Agent, cx)))
+            .on_action(
+                cx.listener(|desk, _: &ShowAgent, _, cx| {
+                    desk.show(Whose::Agent(desk.task().id), cx)
+                }),
+            )
             .on_action(cx.listener(|desk, _: &ShowYours, _, cx| desk.show(Whose::Yours, cx)))
             .on_action(cx.listener(|desk, _: &ToggleClaude, window, cx| {
                 desk.toggle(Tool::Claude, window, cx);
             }))
             .on_action(cx.listener(|desk, _: &ToggleFindings, window, cx| {
                 desk.toggle(Tool::Findings, window, cx);
+            }))
+            .on_action(cx.listener(|desk, _: &NewTask, window, cx| desk.add_task(window, cx)))
+            .on_action(cx.listener(|desk, _: &NextTask, window, cx| {
+                desk.go_round(1, window, cx);
+            }))
+            .on_action(cx.listener(|desk, _: &PreviousTask, window, cx| {
+                desk.go_round(desk.tasks.len() - 1, window, cx);
             }))
             .child(self.toolbar(cx))
             .child(

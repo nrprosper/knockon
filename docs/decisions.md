@@ -2,6 +2,27 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: Several agents, one engine
+
+**Decision.** Each task has its own agent in its own copy, and all of them share the engine of the project. Until now every copy had an engine that read the whole project again. On the large repository that cost 3 to 4.8 GB and most of a 25 second wait, for each agent.
+
+**How.** The daemon answers about a copy as an unsaved version of the project: the edited files of the copy, on top of what is already loaded. A client asks with `Query::InCopy`, and an agent's server is started with `knockon mcp COPY --copy-of PROJECT`.
+
+**Is it as right as an engine of its own?** A test asks both about every symbol of the sample app after six kinds of edits, and compares usages, definitions, implementations and errors. Every impact test also runs in a copy. The test found three mistakes on the way, among them usages in files that nobody edited, which change because a type elsewhere did.
+
+**What changes in the project reaches the copies.** Git merges it with the agent's work before each new message, after another task was accepted or undone, and before Accept. So a task that relies on a method another one removed says so. If both changed the same lines, nothing is written. The user can then let Claude merge, which puts both versions into the copy between conflict marks.
+
+**Edits show before they are checked.** One thread reads them and another asks what they break, so a long check no longer hides the next edit.
+
+**Limits.**
+
+- Merging needs Git 2.40.
+- A copy with another `tsconfig.json` still gets an engine of its own, because that changes how everything is read.
+- Previews of a rename, a move or new parameters work in a copy only before its first edit. After that the agent edits and checks the impact.
+- For a symbol that only the copy has, the list of implementations names the symbol itself.
+- An edit that touches a NestJS app still takes about 1.7 s on the large repository to read how the app is put together. Type errors come before that.
+- Nobody tells the app about edits in a copy, so it looks after each step of the agent and once a second, or less often where looking takes long.
+
 ## 2026-12-25: Releases hold ready-made programs
 
 **Decision.** A release has two archives for Linux x86-64: the terminal version, and both versions together. The app needs `knockon` beside it, so an archive with the app alone would not work.

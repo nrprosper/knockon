@@ -4,6 +4,7 @@ use std::{env, io};
 
 use knockon_ask::{Connection, Project};
 use knockon_cli::{Outcome, Request};
+use knockon_mcp::Daemon;
 
 use crate::launch::daemon_of;
 
@@ -22,13 +23,18 @@ pub fn answer(request: Request, root: PathBuf) -> io::Result<ExitCode> {
     }
 }
 
-/// Answers a coding agent until it closes the input.
-pub fn serve_agent(root: PathBuf) -> io::Result<()> {
+/// Answers a coding agent until it closes the input. In a copy, it asks the project's daemon.
+pub fn serve_agent(root: PathBuf, project_of_copy: Option<&Path>) -> io::Result<()> {
     let project = Project {
         base: root.clone(),
         root,
     };
-    let connect = || connect(&project.root, "mcp");
+    let connect = |daemon| match project_of_copy {
+        Some(original) if daemon == Daemon::Usual => {
+            connect(original, "mcp").about_copy(project.root.clone())
+        }
+        _ => connect(&project.root, "mcp"),
+    };
     knockon_mcp::serve(&project, io::stdin().lock(), io::stdout(), connect)
 }
 

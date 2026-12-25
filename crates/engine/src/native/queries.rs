@@ -228,6 +228,7 @@ impl CodeEngine for NativeEngine {
         self.update_shortened(changes)?;
         self.wait_for_server()?;
         self.forget_members(changes);
+        self.kept.forget();
         Ok(())
     }
 }

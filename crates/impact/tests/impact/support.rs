@@ -1,11 +1,13 @@
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use knockon_engine::native::NativeEngine;
-use knockon_engine::{Cancel, ChangeKind, CodeEngine, FileChange, is_skipped};
+use knockon_engine::{Cancel, ChangeKind, CodeEngine, Copied, Edited, FileChange, is_skipped};
 use knockon_git::Repository;
 use knockon_impact::{ImpactError, Planned, analyse, check_plan};
 use knockon_protocol::{EditKind, ImpactPage, ImpactScope, Location};
@@ -39,15 +41,21 @@ impl Project {
 
     fn start(root: PathBuf) -> Self {
         git(&root, &["init", "--quiet", "--initial-branch=main"]);
-        let executable = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/engine/tsc");
-        let engine = NativeEngine::start(&executable, &root, &(Box::new(|_, _| {}) as _)).unwrap();
         let project = Self {
-            engine,
+            engine: engine_in(&root),
             repository: Repository::new(root.clone()),
             root,
         };
         project.commit();
         project
+    }
+
+    pub fn engine(&self) -> &NativeEngine {
+        &self.engine
+    }
+
+    pub fn repository(&self) -> &Repository {
+        &self.repository
     }
 
     pub fn git(&self, arguments: &[&str]) {
@@ -116,18 +124,77 @@ impl Project {
         (result, pages.into_inner())
     }
 
+    /// Asks about the project, and then about a copy with the same edits. Both have to agree.
     pub fn impact_of(&self, scope: ImpactScope) -> Impact {
-        let pages = RefCell::new(Vec::new());
-        let respond = |page| pages.borrow_mut().push(page);
-        analyse(
-            &self.engine,
-            &self.repository,
-            scope,
-            &Cancel::default(),
-            &respond,
-        )
-        .unwrap();
-        Impact::new(&self.root, pages.into_inner())
+        let found = ask(&self.engine, &self.repository, scope);
+        if scope == ImpactScope::Uncommitted {
+            assert_eq!(
+                self.impact_in_a_copy(),
+                found,
+                "a copy gives another answer"
+            );
+        }
+        found
+    }
+
+    /// Moves the edits into a copy, so that the engine only knows the last commit.
+    fn impact_in_a_copy(&self) -> Impact {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let folder = self.root.with_extension(format!("copy-{number}"));
+        if folder.exists() {
+            fs::remove_dir_all(&folder).unwrap();
+            self.git(&["worktree", "prune"]);
+        }
+        let copy = self.repository.copy_to(&folder).unwrap();
+        let edits = self.repository.whole_patch().unwrap();
+        let edited = self.edited();
+        let patch = |change: &dyn Fn()| {
+            let there = |file: &String| self.root.join(file).exists();
+            let before: Vec<_> = edited.iter().map(there).collect();
+            change();
+            for (file, was_there) in edited.iter().zip(before) {
+                match (was_there, there(file)) {
+                    (true, true) => self.tell(file, ChangeKind::Changed),
+                    (false, true) => self.tell(file, ChangeKind::Created),
+                    (true, false) => self.tell(file, ChangeKind::Deleted),
+                    (false, false) => {}
+                }
+            }
+        };
+        let is_edited = !edits.is_empty();
+        if is_edited {
+            // A copy starts with a commit of the edits, and here they are the work itself.
+            git(copy.root(), &["reset", "--quiet", "--soft", "HEAD~1"]);
+            git(copy.root(), &["read-tree", &self.staged_tree()]);
+            patch(&|| self.repository.take_back(&edits).unwrap());
+        }
+        let other = Repository::new(copy.root().to_owned());
+        let found = {
+            let engine = copied(&self.engine, &self.repository, &other);
+            ask(&engine, &other, ImpactScope::Uncommitted)
+        };
+        if is_edited {
+            patch(&|| self.repository.take_over(&edits).unwrap());
+        }
+        copy.delete().unwrap();
+        found
+    }
+
+    fn staged_tree(&self) -> String {
+        let mut command = Command::new("git");
+        command.arg("-C").arg(&self.root).arg("write-tree");
+        let tree = command.output().unwrap().stdout;
+        String::from_utf8(tree).unwrap().trim().to_owned()
+    }
+
+    fn edited(&self) -> BTreeSet<String> {
+        let changes = self.repository.status().unwrap().changes.into_iter();
+        let files = changes.flat_map(|change| [Some(change.path), change.original]);
+        let files = files
+            .flatten()
+            .map(|path| path.to_str().unwrap().to_owned());
+        files.collect()
     }
 }
 
@@ -220,6 +287,36 @@ impl Impact {
         }
         impact
     }
+}
+
+fn ask(engine: &dyn CodeEngine, repository: &Repository, scope: ImpactScope) -> Impact {
+    let pages = RefCell::new(Vec::new());
+    let respond = |page| pages.borrow_mut().push(page);
+    analyse(engine, repository, scope, &Cancel::default(), &respond).unwrap();
+    Impact::new(repository.root(), pages.into_inner())
+}
+
+pub fn engine_in(root: &Path) -> NativeEngine {
+    let executable = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/engine/tsc");
+    NativeEngine::start(&executable, root, &(Box::new(|_, _| {}) as _)).unwrap()
+}
+
+pub fn copied<'a>(
+    engine: &'a dyn CodeEngine,
+    project: &Repository,
+    copy: &Repository,
+) -> Copied<'a> {
+    let edited = project.differences(copy, &|_| true).unwrap().into_iter();
+    let edited = edited.map(|file| Edited {
+        path: file.path,
+        text: file.text,
+        replaced: file
+            .replaced
+            .into_iter()
+            .map(|lines| (lines.old, lines.new))
+            .collect(),
+    });
+    Copied::new(engine, project.root(), copy.root(), edited.collect())
 }
 
 fn short(root: &Path, place: &Location) -> String {

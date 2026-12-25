@@ -1,7 +1,9 @@
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, process};
+use std::{env, fs, io, process};
 
+use crate::repository::text;
 use crate::{GitError, Repository};
 
 impl Repository {
@@ -12,29 +14,38 @@ impl Repository {
 
     /// What is different from a commit. Neither the files nor what is staged change.
     pub(crate) fn patch_since(&self, base: &str, but: &[PathBuf]) -> Result<Vec<u8>, GitError> {
-        let index = Scratch::new();
-        // A copy of the real index knows which files are unchanged without reading them.
-        if let Some(folder) = self.git_directories()?.first() {
-            let _ = fs::copy(folder.join("index"), &index.0);
-        }
-        let git = |arguments: &[&str]| {
-            let mut command = self.git(arguments);
-            command.env("GIT_INDEX_FILE", &index.0);
-            command
-        };
-        self.read(&mut git(&["add", "--all"]))?;
-        if !but.is_empty() {
-            let mut command = git(&["update-index", "--force-remove", "--"]);
-            self.read(command.args(but))?;
-        }
-        let mut command = git(&["diff", "--cached", "--no-ext-diff", "--no-textconv"]);
+        let index = self.whole_index(but)?;
+        let mut command = self.git(["diff", "--cached", "--no-ext-diff", "--no-textconv"]);
         command.args([
             "--binary",
             "--unified=3",
             "--src-prefix=a/",
             "--dst-prefix=b/",
         ]);
-        self.read(command.arg(base))
+        self.read(command.env("GIT_INDEX_FILE", &index.0).arg(base))
+    }
+
+    /// The name of a tree with everything as it is now, committed or not.
+    pub(crate) fn whole_tree(&self, but: &[PathBuf]) -> Result<String, GitError> {
+        let index = self.whole_index(but)?;
+        let mut command = self.git(["write-tree"]);
+        let tree = self.read(command.env("GIT_INDEX_FILE", &index.0))?;
+        Ok(text(&tree).trim().to_owned())
+    }
+
+    fn whole_index(&self, but: &[PathBuf]) -> Result<Scratch, GitError> {
+        let index = Scratch::new();
+        // A copy of the real index knows which files are unchanged without reading them.
+        if let Some(folder) = self.git_directories()?.first() {
+            let _ = index.fill(&folder.join("index"));
+        }
+        let mut command = self.git(["add", "--all"]);
+        self.read(command.env("GIT_INDEX_FILE", &index.0))?;
+        if !but.is_empty() {
+            let mut command = self.git(["update-index", "--force-remove", "--"]);
+            self.read(command.env("GIT_INDEX_FILE", &index.0).args(but))?;
+        }
+        Ok(index)
     }
 
     /// Changes files as the patch says, all of them or none. Git refuses a patch that doesn't fit.
@@ -62,6 +73,16 @@ impl Scratch {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("knockon-index-{}-{number}", process::id());
         Self(env::temp_dir().join(name))
+    }
+
+    /// Keeps the time of the real index, because Git reads files again that changed since then.
+    fn fill(&self, real: &Path) -> io::Result<()> {
+        let written = fs::metadata(real)?.modified()?;
+        fs::copy(real, &self.0)?;
+        File::options()
+            .write(true)
+            .open(&self.0)?
+            .set_modified(written)
     }
 }
 

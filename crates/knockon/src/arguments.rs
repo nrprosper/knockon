@@ -9,7 +9,11 @@ pub enum Command {
     Open(Option<PathBuf>),
     Daemon(Option<PathBuf>),
     /// Answers a coding agent over its input and output.
-    Mcp(Option<PathBuf>),
+    Mcp {
+        folder: Option<PathBuf>,
+        /// The project that the folder is a copy of.
+        copy_of: Option<PathBuf>,
+    },
     Ask(knockon_cli::Request),
     /// Runs a program as the leader of a new terminal. Only knockon itself asks for it.
     Lead(Vec<OsString>),
@@ -31,10 +35,16 @@ pub fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command, Strin
     let is_server = |argument: &OsString| argument == "daemon" || argument == "mcp";
     let server = arguments.next_if(is_server);
     let mut folder = None;
-    for argument in arguments {
+    let mut copy_of = None;
+    let is_mcp = server.as_ref().is_some_and(|server| server == "mcp");
+    while let Some(argument) = arguments.next() {
         match argument.to_str() {
             Some("-h" | "--help") => return Ok(Command::Help),
             Some("-V" | "--version") => return Ok(Command::Version),
+            Some("--copy-of") if is_mcp => {
+                let project = arguments.next().ok_or("--copy-of needs a folder")?;
+                copy_of = Some(project.into());
+            }
             Some(option) if option.starts_with('-') => {
                 return Err(format!("unknown option {option}"));
             }
@@ -43,7 +53,7 @@ pub fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command, Strin
         }
     }
     Ok(match server {
-        Some(name) if name == "mcp" => Command::Mcp(folder),
+        Some(_) if is_mcp => Command::Mcp { folder, copy_of },
         Some(_) => Command::Daemon(folder),
         None => Command::Open(folder),
     })
@@ -66,7 +76,15 @@ mod tests {
             Ok(Command::Daemon(Some("app".into())))
         );
         assert_eq!(parsed(&["daemon", "--help"]), Ok(Command::Help));
-        assert_eq!(parsed(&["mcp"]), Ok(Command::Mcp(None)));
+        let mcp = |folder: Option<&str>, copy_of: Option<&str>| {
+            Ok(Command::Mcp {
+                folder: folder.map(PathBuf::from),
+                copy_of: copy_of.map(PathBuf::from),
+            })
+        };
+        assert_eq!(parsed(&["mcp"]), mcp(None, None));
+        let copy = ["mcp", "copy", "--copy-of", "app"];
+        assert_eq!(parsed(&copy), mcp(Some("copy"), Some("app")));
         assert!(matches!(parsed(&["usages", "a"]), Ok(Command::Ask(_))));
         assert_eq!(parsed(&["usages", "--help"]), Ok(Command::Help));
         assert_eq!(
@@ -82,5 +100,7 @@ mod tests {
     fn refuses_what_it_does_not_know() {
         assert!(parsed(&["--fast"]).is_err());
         assert!(parsed(&["one", "two"]).is_err());
+        assert!(parsed(&["mcp", "--copy-of"]).is_err());
+        assert!(parsed(&["daemon", "--copy-of", "app"]).is_err());
     }
 }

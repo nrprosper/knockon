@@ -8,13 +8,13 @@ use gpui_kit::{AppContext as _, Context, Entity, Task};
 
 use super::Desk;
 use crate::findings::{Findings, Row};
-use crate::project::Engine;
-use crate::watch::{Folder, News, Patch, Watch};
+use crate::watch::{Engines, Folder, News, Patch, Watch};
 
 /// Whose edits are looked at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Whose {
-    Agent,
+    /// Those of a task, by its number.
+    Agent(usize),
     Yours,
 }
 
@@ -29,8 +29,8 @@ pub struct Side {
     pub progress: Progress,
     /// A file that isn't edited, opened at one line.
     pub source: Option<Source>,
-    engine: Engine,
-    _watch: Watch,
+    engines: Engines,
+    watch: Watch,
     _news: Task<()>,
 }
 
@@ -48,11 +48,10 @@ pub enum Progress {
 }
 
 impl Side {
-    pub fn new(whose: Whose, folder: Folder, knockon: PathBuf, cx: &mut Context<Desk>) -> Self {
-        let engine = Engine::default();
+    pub fn new(whose: Whose, folder: Folder, engines: Engines, cx: &mut Context<Desk>) -> Self {
         let (sender, news) = unbounded();
         let root = folder.root();
-        let watch = Watch::start(folder, knockon, &engine, sender);
+        let watch = Watch::start(folder, engines.clone(), sender);
         let listen = cx.spawn(async move |desk, cx| {
             while let Ok(news) = news.recv().await {
                 let heard = desk.update(cx, |desk, cx| {
@@ -75,14 +74,23 @@ impl Side {
             findings: Findings::default(),
             progress: Progress::Reading(0, 0),
             source: None,
-            engine,
-            _watch: watch,
+            engines,
+            watch,
             _news: listen,
         }
     }
 
+    /// Ends the engine that only this folder needed.
     pub fn stop_engine(&self) {
-        self.engine.stop();
+        self.engines.own.stop();
+    }
+
+    pub fn look(&self) {
+        self.watch.look();
+    }
+
+    pub fn look_afresh(&self) {
+        self.watch.look_afresh();
     }
 
     pub fn is_checked(&self) -> bool {
@@ -91,13 +99,16 @@ impl Side {
 
     fn hear(&mut self, news: News, cx: &mut Context<Desk>) {
         #[cfg(feature = "measure")]
-        let whose = self.whose;
+        let whose = match self.whose {
+            Whose::Agent(_) => "Agent",
+            Whose::Yours => "Yours",
+        };
         #[cfg(feature = "measure")]
         crate::measure::moment(&match &news {
-            News::Reading(..) => format!("{whose:?} reading"),
-            News::Changed(patch) => format!("{whose:?} changed {}", patch.files.len()),
-            News::Checked(_) => format!("{whose:?} checked"),
-            News::Failed(_) => format!("{whose:?} failed"),
+            News::Reading(..) => format!("{whose} reading"),
+            News::Changed(patch) => format!("{whose} changed {}", patch.files.len()),
+            News::Checked(_) => format!("{whose} checked"),
+            News::Failed(_) => format!("{whose} failed"),
         });
         match news {
             News::Reading(done, total) => self.progress = Progress::Reading(done, total),
@@ -110,7 +121,10 @@ impl Side {
             }
             News::Checked(checked) => {
                 self.findings = Findings::new(&checked.impact, &self.root);
-                self.progress = Progress::Done(checked.took);
+                // A long check can end after the next edit, and then another one follows.
+                if Arc::ptr_eq(&checked.patch, &self.patch.bytes) {
+                    self.progress = Progress::Done(checked.took);
+                }
             }
             News::Failed(reason) => self.progress = Progress::Failed(reason),
         }

@@ -11,10 +11,10 @@ use crate::symbols::{self, Symbol};
 
 /// People still search while the edits are followed.
 const LOOKUP_MS: f64 = 200.0;
-const CANDIDATES: usize = 60;
+pub const CANDIDATES: usize = 60;
 const PER_GROUP: usize = 3;
 const LOOKUPS: usize = 40;
-const UNCOMMITTED: Query = Query::Impact {
+pub const UNCOMMITTED: Query = Query::Impact {
     scope: ImpactScope::Uncommitted,
 };
 
@@ -24,7 +24,23 @@ pub fn measure(project: &Path, report: &mut Report) -> io::Result<()> {
     let groups = symbols::pick(project, CANDIDATES)?;
     let mut running = RunningDaemon::start(project, report)?;
     let connection = &mut running.connection;
+    let widest = measure_edits(&groups, &ask_about, connection, report)?;
+    if let Some((symbol, text)) = widest {
+        look_up_meanwhile(symbol, &text, &groups[0].1, connection, report)?;
+    }
+    running.stop(report)
+}
 
+/// Makes an edit, asks what it breaks, and takes it back.
+pub type Ask<'a> = dyn Fn(&Symbol, &str, &mut Connection) -> io::Result<Answer> + 'a;
+
+/// Edits inside bodies, and edits that others notice. Gives the one that reaches furthest.
+pub fn measure_edits<'a>(
+    groups: &'a [(&'static str, Vec<Symbol>)],
+    ask_about: &Ask<'_>,
+    connection: &mut Connection,
+    report: &mut Report,
+) -> io::Result<Option<(&'a Symbol, String)>> {
     let all = groups.iter().flat_map(|(_, symbols)| symbols);
     let bodies = all.filter_map(|symbol| Some((symbol, inside_body(symbol)?)));
     let bodies: Vec<_> = bodies.take(PER_GROUP).collect();
@@ -32,24 +48,28 @@ pub fn measure(project: &Path, report: &mut Report) -> io::Result<()> {
         let answer = ask_about(symbol, text, connection)?;
         report.time("First impact after indexing", &[answer.complete], None);
     }
-    measure_group("only its body", &bodies, connection, report)?;
+    measure_group("only its body", &bodies, ask_about, connection, report)?;
     let mut widest = None;
-    for (name, symbols) in &groups {
+    for (name, symbols) in groups {
         let edits = symbols.iter().rev();
         let edits = edits.filter_map(|symbol| Some((symbol, new_shape(symbol)?)));
         let edits: Vec<_> = edits.take(PER_GROUP).collect();
-        measure_group(&format!("shape, {name}"), &edits, connection, report)?;
+        measure_group(
+            &format!("shape, {name}"),
+            &edits,
+            ask_about,
+            connection,
+            report,
+        )?;
         widest = edits.into_iter().next().or(widest);
     }
-    if let Some((symbol, text)) = widest {
-        look_up_meanwhile(symbol, &text, &groups[0].1, connection, report)?;
-    }
-    running.stop(report)
+    Ok(widest)
 }
 
 fn measure_group(
     name: &str,
     edits: &[(&Symbol, String)],
+    ask_about: &Ask<'_>,
     connection: &mut Connection,
     report: &mut Report,
 ) -> io::Result<()> {

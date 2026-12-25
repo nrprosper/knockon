@@ -2,7 +2,9 @@
 
 mod blame;
 mod branch;
+mod catch_up;
 mod commit;
+mod compare;
 mod copy;
 mod diff;
 mod edits;
@@ -17,6 +19,8 @@ mod whole;
 
 pub use blame::{Blame, BlameCommit, BlameLine};
 pub use branch::{Branch, Place, Tracking};
+pub use catch_up::Conflicts;
+pub use compare::Difference;
 pub use copy::Copy;
 pub use diff::Side;
 pub use edits::{Edit, Edits, Replaced, Scope};

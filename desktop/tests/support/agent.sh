@@ -35,6 +35,7 @@ while read -r line; do
             ;;
         esac
         ;;
+    *'"method":"session/prompt"'*crash*) exit 1 ;;
     *'"method":"session/prompt"'*)
         prompt=$(id "$line")
         file=$copy/$(printf '%s' "$line" | sed -n 's/.*edit \([^ "]*\).*/\1/p')

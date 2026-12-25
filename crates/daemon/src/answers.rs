@@ -1,14 +1,15 @@
 use std::mem;
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use knockon_engine::{Cancel, CodeEngine, EngineError, Position, Version};
+use knockon_engine::{Cancel, CodeEngine, Copied, EngineError, Position, Version};
 use knockon_git::Repository;
 use knockon_impact::analyse;
 use knockon_nest::Nest;
 use knockon_protocol::{Location, NestPage, Problem, ProblemsPage, Query, Response, UsagesPage};
 
+use crate::copies::copied;
 use crate::error::AnswerError;
+use crate::refactors::Refactors;
 use crate::state::Shared;
 
 const PAGE_SIZE: usize = 200;
@@ -33,38 +34,6 @@ pub fn answer(
             shared.edits.wait().map_err(EngineError::Io)?;
             respond(Response::Synced);
         }
-        Query::Usages { file, line, column } => {
-            let position = Position { file, line, column };
-            let locations = engine()?.usages(&position, cancel)?;
-            send_usages(&locations, cancel, respond)?;
-        }
-        Query::Definition { file, line, column } => {
-            let locations = engine()?.definition(&Position { file, line, column }, cancel)?;
-            respond(Response::Places { locations });
-        }
-        Query::Implementations { file, line, column } => {
-            let position = Position { file, line, column };
-            let locations = engine()?.implementations(&position, cancel)?;
-            respond(Response::Places { locations });
-        }
-        Query::Describe { file, line, column } => {
-            let text = engine()?.describe(&Position { file, line, column }, cancel)?;
-            respond(Response::Description { text });
-        }
-        Query::Symbols { text } => {
-            let found = engine()?.symbols(&text, cancel)?;
-            respond(Response::Symbols {
-                symbols: found.symbols,
-                is_partial: found.is_partial,
-            });
-        }
-        Query::Outline { file } => {
-            let symbols = engine()?.outline(&file, cancel)?;
-            respond(Response::Outline { symbols });
-        }
-        Query::Problems { files } => {
-            send_problems(&engine()?, &files, cancel, respond)?;
-        }
         Query::AllProblems => {
             engine()?.all_problems(cancel, &mut |problems, checked, total| {
                 respond(page(problems, checked, total));
@@ -75,20 +44,6 @@ pub fn answer(
                 return Err(EngineError::NotAllowed.into());
             }
             respond(Response::Confirmed(engine()?.confirm(&files, cancel)?));
-        }
-        Query::Impact { scope } => {
-            let engine = engine()?;
-            let repository = Repository::new(shared.root.clone());
-            analyse(engine.as_ref(), &repository, scope, cancel, &|page| {
-                respond(Response::Impact(Box::new(page)));
-            })?;
-        }
-        Query::Nest => {
-            let engine = engine()?;
-            let repository = Repository::new(shared.root.clone());
-            let now = Version::default();
-            let nest = knockon_nest::read(engine.as_ref(), &repository, &now, cancel)?;
-            send_nest(nest, respond);
         }
         Query::Rename { .. }
         | Query::Move { .. }
@@ -118,8 +73,102 @@ pub fn answer(
                 is_allowed: Some(is_allowed),
             });
         }
-        Query::Unknown => {
-            let reason = "this daemon is older than the program that asks".to_owned();
+        Query::InCopy { copy, query } => {
+            let engine = engine()?;
+            let other = Repository::new(copy);
+            let engine = copied(
+                engine.as_ref(),
+                &Repository::new(shared.root.clone()),
+                &other,
+            )?;
+            answer_in_copy(&engine, &other, *query, cancel, respond)?;
+        }
+        query => {
+            let repository = Repository::new(shared.root.clone());
+            look_up(engine()?.as_ref(), &repository, query, cancel, respond)?;
+        }
+    }
+    Ok(())
+}
+
+/// Nothing that writes, and nothing that runs code of the project.
+fn answer_in_copy(
+    engine: &Copied<'_>,
+    copy: &Repository,
+    query: Query,
+    cancel: &Cancel,
+    respond: &impl Fn(Response),
+) -> Result<(), AnswerError> {
+    match query {
+        Query::Trust => respond(Response::Trust {
+            typescript: None,
+            is_allowed: None,
+        }),
+        Query::Rename { .. }
+        | Query::Move { .. }
+        | Query::Signature { .. }
+        | Query::ChangeSignature { .. } => {
+            // This forgets the plan with the answer, so nobody can write it into the project.
+            let previews = Refactors::new(PathBuf::new());
+            previews.plan(engine, copy, query, cancel, respond)?;
+        }
+        query => look_up(engine, copy, query, cancel, respond)?,
+    }
+    Ok(())
+}
+
+/// Questions that only need the code.
+fn look_up(
+    engine: &dyn CodeEngine,
+    repository: &Repository,
+    query: Query,
+    cancel: &Cancel,
+    respond: &impl Fn(Response),
+) -> Result<(), AnswerError> {
+    match query {
+        Query::Usages { file, line, column } => {
+            let locations = engine.usages(&Position { file, line, column }, cancel)?;
+            send_usages(&locations, cancel, respond)?;
+        }
+        Query::Definition { file, line, column } => {
+            let locations = engine.definition(&Position { file, line, column }, cancel)?;
+            respond(Response::Places { locations });
+        }
+        Query::Implementations { file, line, column } => {
+            let position = Position { file, line, column };
+            let locations = engine.implementations(&position, cancel)?;
+            respond(Response::Places { locations });
+        }
+        Query::Describe { file, line, column } => {
+            let text = engine.describe(&Position { file, line, column }, cancel)?;
+            respond(Response::Description { text });
+        }
+        Query::Symbols { text } => {
+            let found = engine.symbols(&text, cancel)?;
+            respond(Response::Symbols {
+                symbols: found.symbols,
+                is_partial: found.is_partial,
+            });
+        }
+        Query::Outline { file } => {
+            let symbols = engine.outline(&file, cancel)?;
+            respond(Response::Outline { symbols });
+        }
+        Query::Problems { files } => {
+            send_problems(engine, &files, cancel, respond)?;
+        }
+        Query::Impact { scope } => {
+            analyse(engine, repository, scope, cancel, &|page| {
+                respond(Response::Impact(Box::new(page)));
+            })?;
+        }
+        Query::Nest => {
+            let now = Version::default();
+            let nest = knockon_nest::read(engine, repository, &now, cancel)?;
+            send_nest(nest, respond);
+        }
+        _ => {
+            let reason = "this daemon can't answer that question".to_owned();
             return Err(EngineError::Reported(reason).into());
         }
     }
@@ -155,7 +204,7 @@ fn send_usages(
 }
 
 fn send_problems(
-    engine: &Arc<dyn CodeEngine>,
+    engine: &dyn CodeEngine,
     files: &[PathBuf],
     cancel: &Cancel,
     respond: &impl Fn(Response),
