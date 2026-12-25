@@ -33,10 +33,11 @@ pub fn move_file(project: Project<'_>, from: &Path, to: &Path) -> Result<Plan> {
         made: Vec::new(),
     };
     let mut draft = Draft::new(project);
-    for edit in project
+    let edits = project
         .engine
-        .move_file(&moved.from, &moved.to, project.cancel)?
-    {
+        .move_file(&moved.from, &moved.to, project.cancel)?;
+    // The engine also suggests edits to libraries, where nothing leads to these files.
+    for edit in edits.iter().filter(|edit| project.owns(&edit.start.file)) {
         let file = &edit.start.file;
         let text = draft.text(file)?;
         let start = text.at(edit.start.line, edit.start.column);
@@ -53,7 +54,7 @@ pub fn move_file(project: Project<'_>, from: &Path, to: &Path) -> Result<Plan> {
         let new = if old.starts_with("./") && !edit.text.starts_with('.') {
             format!("./{}", edit.text)
         } else {
-            edit.text
+            edit.text.clone()
         };
         let new = keep_alias(&moved, old).unwrap_or(new);
         if new != old {
