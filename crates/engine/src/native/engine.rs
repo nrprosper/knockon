@@ -212,7 +212,7 @@ impl NativeEngine {
         Some(reply["config"].take()).filter(Value::is_object)
     }
 
-    fn files_of(&self, config: &Path) -> Option<Vec<PathBuf>> {
+    pub(super) fn files_of(&self, config: &Path) -> Option<Vec<PathBuf>> {
         let parsed = self
             .api
             .request(

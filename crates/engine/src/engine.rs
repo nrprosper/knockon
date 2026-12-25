@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use knockon_protocol::{Location, OutlineSymbol, Problem, Symbol};
+use knockon_protocol::{Confirmation, Location, OutlineSymbol, Problem, Symbol};
 
 use crate::{Cancel, EngineError};
 
@@ -74,6 +74,12 @@ pub trait CodeEngine: Send + Sync {
         cancel: &Cancel,
         on_problems: &mut OnProblems<'_>,
     ) -> Result<(), EngineError>;
+
+    /// The version that the project itself uses, when that is another engine than this one.
+    fn other_typescript(&self) -> Option<String>;
+
+    /// Checks files with the project's own TypeScript. This runs code from `node_modules`.
+    fn confirm(&self, files: &[PathBuf], cancel: &Cancel) -> Result<Confirmation, EngineError>;
 
     fn files_changed(&self, changes: &[FileChange]) -> Result<(), EngineError>;
 }

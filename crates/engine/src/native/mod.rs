@@ -1,7 +1,9 @@
 //! The native TypeScript 7 language server.
 
 mod answers;
+mod compiler;
 mod config;
+mod confirm;
 mod engine;
 mod ownership;
 mod problems;

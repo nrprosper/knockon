@@ -1,7 +1,7 @@
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use knockon_protocol::{Location, OutlineSymbol, Problem};
+use knockon_protocol::{Confirmation, Location, OutlineSymbol, Problem};
 use serde_json::{Value, json};
 
 use super::engine::{NativeEngine, count};
@@ -101,6 +101,14 @@ impl CodeEngine for NativeEngine {
             on_problems(found, count(done) + 1, total);
         }
         Ok(())
+    }
+
+    fn other_typescript(&self) -> Option<String> {
+        self.other_compiler().map(|compiler| compiler.version)
+    }
+
+    fn confirm(&self, files: &[PathBuf], cancel: &Cancel) -> Result<Confirmation, EngineError> {
+        self.confirm_files(files, cancel)
     }
 
     fn files_changed(&self, changes: &[FileChange]) -> Result<(), EngineError> {

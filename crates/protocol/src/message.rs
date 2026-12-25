@@ -72,6 +72,15 @@ pub enum Query {
     },
     /// Errors in the whole project. This can take a while and a lot of memory.
     AllProblems,
+    /// Checks files again with the project's own TypeScript. The user has to allow it first.
+    Confirm {
+        files: Vec<PathBuf>,
+    },
+    /// Whether the project's own TypeScript may run.
+    Trust,
+    SetTrust {
+        is_allowed: bool,
+    },
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -146,6 +155,13 @@ pub enum Response {
         symbols: Vec<OutlineSymbol>,
     },
     Problems(ProblemsPage),
+    Confirmed(Confirmation),
+    Trust {
+        /// The project's version, or nothing when it is the engine that knockon uses.
+        typescript: Option<String>,
+        /// Nothing until the user has been asked.
+        is_allowed: Option<bool>,
+    },
     Failed(Failure),
 }
 
@@ -166,6 +182,18 @@ pub struct ProblemsPage {
     pub checked: u32,
     pub total: u32,
     pub last: bool,
+}
+
+/// What the project's own TypeScript says about some files.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Confirmation {
+    pub typescript: String,
+    /// The files that it could check.
+    pub files: Vec<PathBuf>,
+    pub problems: Vec<Problem>,
+    /// Why some files couldn't be checked.
+    pub reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -239,4 +267,6 @@ pub enum ErrorKind {
     NotReady,
     Engine,
     InvalidRequest,
+    /// The user hasn't allowed this. Since version 1.2.
+    NotAllowed,
 }

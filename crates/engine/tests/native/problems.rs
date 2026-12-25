@@ -125,3 +125,40 @@ fn only_code_that_exists_is_checked() {
         assert!(found.unwrap().is_empty());
     }
 }
+
+#[test]
+fn the_projects_own_typescript_confirms_errors_and_writes_nothing() {
+    let root = copy("confirmed-app");
+    let file = root.join("src/modules/users/entities/user.ts");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.replace("email: string;", "address: string;")).unwrap();
+    let engine = start_in(&root);
+    assert_eq!(engine.other_typescript().as_deref(), Some("5.9.3"));
+
+    let service = root.join("src/modules/users/services/users.ts");
+    let before = names_in(&root);
+    let answer = engine
+        .confirm(std::slice::from_ref(&service), &Cancel::default())
+        .unwrap();
+    assert_eq!(names_in(&root), before);
+    assert_eq!((answer.typescript.as_str(), answer.reason), ("5.9.3", None));
+    assert_eq!(answer.files, [service]);
+    let wanted = [
+        "src/modules/users/services/users.ts:11 TS2345",
+        "src/modules/users/services/users.ts:12 TS2741",
+        "src/modules/users/services/users.ts:22 TS2339",
+    ];
+    assert_eq!(labels(&root, &answer.problems), wanted);
+}
+
+fn names_in(directory: &Path) -> Vec<PathBuf> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(directory).unwrap().map(Result::unwrap) {
+        if entry.file_type().unwrap().is_dir() {
+            names.extend(names_in(&entry.path()));
+        }
+        names.push(entry.path());
+    }
+    names.sort();
+    names
+}

@@ -200,7 +200,7 @@ fn find_in_node_modules(directory: &Path, name: &Path) -> Option<PathBuf> {
         .find(|candidate| candidate.exists())
 }
 
-fn normalize(path: &Path) -> PathBuf {
+pub(super) fn normalize(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for part in path.components() {
         match part {
