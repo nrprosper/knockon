@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const TAB_WIDTH: usize = 4;
@@ -70,6 +70,17 @@ pub fn short_path(root: &Path, file: &Path) -> String {
     match text.rsplit_once("node_modules/") {
         Some((_, package)) => package.to_owned(),
         None => text,
+    }
+}
+
+/// Changes a path if it is, or is inside, something that was moved.
+pub fn follow(path: &mut PathBuf, from: &Path, to: &Path) {
+    if let Ok(rest) = path.strip_prefix(from) {
+        *path = if rest.as_os_str().is_empty() {
+            to.to_owned()
+        } else {
+            to.join(rest)
+        };
     }
 }
 

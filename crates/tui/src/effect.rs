@@ -27,6 +27,12 @@ pub enum Effect {
         query: Query,
     },
     Open(Location),
+    /// Asks for a new name of what is declared or used at a place.
+    AskName(String, Location),
+    /// Asks where a file should go.
+    AskPath(PathBuf),
+    /// Shows what a refactoring would change, under a title.
+    Preview(String, Query),
     OpenOutline(PathBuf),
     /// Asks the user whether this version of the project's own TypeScript may run.
     AskTrust(String),

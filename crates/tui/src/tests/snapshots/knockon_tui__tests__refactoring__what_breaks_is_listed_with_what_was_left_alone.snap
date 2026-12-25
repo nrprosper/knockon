@@ -1,0 +1,22 @@
+---
+source: crates/tui/src/tests/refactoring.rs
+expression: "user.screen(110, 18)"
+---
+" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact  6 Nest              shop  main   ready "
+" Rename find to load +2 -2                                                                             1 of 2 "
+" src/orders.ts                                                                                          +1 -1 "
+"▎    …                                                                                                        "
+"▎4   -     return this.users.find(id).mail;                                                                   "
+"▎  4 +     return this.users.load(id).mail;                                                                   "
+"                                                                                                              "
+" src/users.ts                                                                                           +1 -1 "
+"     …                                                                                                        "
+" 2   -   find(id: number): User {                                                                             "
+"   2 +   load(id: number): User {                                                                             "
+"                                                                                                              "
+"                                                                                                              "
+"                                                                                                              "
+" 1 new error, 1 place to look at yourself                                                             2 files "
+" ▪ Property 'find' does not exist                                                            src/orders.ts:4  "
+" ▪ still says find                                                                               README.md:7  "
+" y write it   esc back   n next change   tab what needs a look                       f find   ? keys   q quit "

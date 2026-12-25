@@ -17,6 +17,11 @@ pub enum Topic {
     Nest,
     /// What the commit that is being written would break.
     Commit,
+    Signature,
+    /// What a refactoring would change and break.
+    Plan,
+    /// Writes a refactoring. Never asked twice.
+    Apply,
 }
 
 /// The questions that the daemon hasn't answered yet.
@@ -59,6 +64,8 @@ impl Questions {
             Response::Problems(page) => page.last,
             Response::Impact(page) => page.last,
             Response::Nest(page) => page.last,
+            // What it breaks comes after it.
+            Response::Plan(_) => false,
             _ => true,
         };
         if is_last {
@@ -73,7 +80,9 @@ impl Questions {
         }
         self.is_ready = is_ready;
         if !is_ready {
-            let lost = self.open.drain(..);
+            let lost = self
+                .open
+                .extract_if(.., |(_, topic, _)| *topic != Topic::Apply);
             self.held
                 .extend(lost.map(|(_, topic, query)| (topic, query)));
             return Vec::new();

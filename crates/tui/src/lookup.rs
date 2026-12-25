@@ -38,6 +38,8 @@ impl App {
 
     pub fn hear_answer(&mut self, topic: Topic, response: Response) -> Vec<Effect> {
         match (topic, response) {
+            (Topic::Plan, Response::Failed(failure)) => self.show_failed_plan(failure),
+            (Topic::Apply, Response::Failed(failure)) => return self.show_failed_write(failure),
             (_, Response::Failed(failure)) => {
                 if topic == Topic::Problems {
                     self.problems.stop();
@@ -116,6 +118,18 @@ impl App {
                 return effects;
             }
             (Topic::Impact, Response::Impact(page)) => return self.impact.add(*page),
+            (Topic::Plan, Response::Plan(plan)) => {
+                if let Some(page) = self.open_preview() {
+                    page.show(plan);
+                }
+            }
+            (Topic::Plan, Response::Impact(found)) => {
+                if let Some(page) = self.open_preview() {
+                    page.add(*found);
+                }
+            }
+            (Topic::Signature, Response::Signature(signature)) => self.show_signature(signature),
+            (Topic::Apply, Response::Applied(applied)) => return self.show_applied(&applied),
             (Topic::Nest, Response::Nest(page)) => self.nest.add(page),
             (Topic::Commit, Response::Impact(page)) => {
                 if let Some(Dialog::Commit { check, .. }) = &mut self.dialog {

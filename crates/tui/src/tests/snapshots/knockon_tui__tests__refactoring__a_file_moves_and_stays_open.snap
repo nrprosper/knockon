@@ -1,0 +1,22 @@
+---
+source: crates/tui/src/tests/refactoring.rs
+expression: "user.screen(110, 18)"
+---
+" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact  6 Nest              shop  main   ready "
+" src/users.ts                                                                                          line 2 "
+" 1  export class Users {                                                                                      "
+" 2    find(id: number): User {                                                                                "
+" 3      return this.all▎                                                                                      "
+" 4    }                ▎  Move src/users.ts                                                                   "
+" 5  }                  ▎                                                                                      "
+"                       ▎  src/users.ts                                                                        "
+"                       ▎                                                                                      "
+"                       ▎  enter preview   tab the whole folder   esc cancel                                   "
+"                       ▎                                                                                      "
+"                                                                                                              "
+"                                                                                                              "
+"                                                                                                              "
+"                                                                                                              "
+" (method) find(id: number): User                                                                              "
+" Finds a user.                                                                                                "
+" enter definition   u usages   i implementations   e edit   esc back   R rename      f find   ? keys   q quit "

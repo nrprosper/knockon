@@ -47,6 +47,25 @@ impl CodePage {
                 self.ask(|file, line, column| Query::Implementations { file, line, column })
             }
             KeyCode::Char('o') if is_plain => vec![Effect::OpenOutline(self.file())],
+            KeyCode::Char('R') => {
+                let name = self.name();
+                name.map(|(name, place)| Effect::AskName(name, place))
+                    .into_iter()
+                    .collect()
+            }
+            KeyCode::Char('M') => vec![Effect::AskPath(self.file())],
+            KeyCode::Char('P') => {
+                let place = self.name().map(|(_, place)| place);
+                let query = place.map(|Location { file, line, column }| Query::Signature {
+                    file,
+                    line,
+                    column,
+                });
+                query
+                    .map(|query| Effect::Ask(Topic::Signature, query))
+                    .into_iter()
+                    .collect()
+            }
             KeyCode::Char('e') if is_plain => vec![Effect::Edit {
                 file: self.file(),
                 line: self.viewer.line(),
@@ -81,6 +100,12 @@ impl CodePage {
     /// Reads the file again and keeps the place.
     pub fn refresh(&self) -> Vec<Effect> {
         self.viewer.reload()
+    }
+
+    /// Goes along with a file or folder that was moved.
+    pub fn follow(&mut self, from: &Path, to: &Path) {
+        self.viewer.follow(from, to);
+        self.described = None;
     }
 
     pub fn name(&self) -> Option<(String, Location)> {

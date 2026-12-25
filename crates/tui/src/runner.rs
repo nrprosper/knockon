@@ -151,7 +151,10 @@ impl Runner<'_> {
                 | Effect::Find { .. }
                 | Effect::Open(_)
                 | Effect::OpenOutline(_)
-                | Effect::AskTrust(_) => {}
+                | Effect::AskTrust(_)
+                | Effect::AskName(..)
+                | Effect::AskPath(_)
+                | Effect::Preview(..) => {}
             }
         }
         Ok(())

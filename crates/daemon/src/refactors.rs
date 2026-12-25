@@ -105,7 +105,8 @@ impl Refactors {
             return Err(AnswerError::Refused(reason));
         };
         self.history()?.apply(&plan, repository.root())?;
-        engine.files_changed(&plan.changed_files())?;
+        // It is written now, whatever the engine says. A broken engine starts again and reads it.
+        let _ = engine.files_changed(&plan.changed_files());
         let moved = plan.moved.as_ref();
         Ok(Applied {
             title: plan.title.clone(),

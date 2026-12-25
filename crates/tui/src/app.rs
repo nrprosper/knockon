@@ -18,7 +18,8 @@ use crate::help;
 use crate::lookup::Lookup;
 use crate::questions::{Questions, Topic};
 use crate::screens::{
-    BlamePage, Branches, Changes, CodePage, Finder, History, Impact, Nest, PlacesPage, Problems,
+    BlamePage, Branches, Changes, CodePage, Finder, History, Impact, Nest, PlacesPage, PreviewPage,
+    Problems, SignaturePage,
 };
 use crate::widgets::Input;
 use crate::work::{Action, Files, Finished, Loaded, Look};
@@ -46,6 +47,8 @@ pub enum Page {
     Blame(BlamePage),
     Code(CodePage),
     Places(PlacesPage),
+    Preview(Box<PreviewPage>),
+    Signature(SignaturePage),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -123,15 +126,13 @@ impl App {
         let effects = match event {
             AppEvent::Key(key) if key.kind != KeyEventKind::Release => self.press(&key),
             AppEvent::Paste(text) => {
-                let is_filtering = self.is_filtering();
                 match (&mut self.dialog, &mut self.finder) {
                     (Some(dialog), _) => dialog.paste(&text),
                     (None, Some(finder)) => {
                         let effects = finder.paste(&text);
                         return self.carry_out(effects);
                     }
-                    (None, None) if is_filtering => self.nest.paste(&text),
-                    (None, None) => {}
+                    (None, None) => self.paste(&text),
                 }
                 Vec::new()
             }
@@ -181,6 +182,15 @@ impl App {
                     self.finder = Some(finder);
                     effects
                 }
+                Effect::Preview(title, query) => self.preview(title, query),
+                Effect::AskName(name, place) => {
+                    self.ask_name(name, place);
+                    continue;
+                }
+                Effect::AskPath(file) => {
+                    self.ask_path(&file);
+                    continue;
+                }
                 Effect::AskTrust(version) => {
                     self.dialog = Some(Dialog::Trust(version));
                     continue;
@@ -207,7 +217,7 @@ impl App {
         match self.pages.last_mut() {
             Some(Page::Code(page)) => effects.extend(page.refresh()),
             Some(Page::Places(page)) => effects.extend(page.refresh()),
-            Some(Page::Blame(_)) | None => {}
+            Some(Page::Blame(_) | Page::Preview(_) | Page::Signature(_)) | None => {}
         }
         effects
     }
@@ -262,8 +272,8 @@ impl App {
                 vec![Effect::Drop(Topic::Symbols), Effect::Drop(Topic::Outline)]
             });
         }
-        if self.is_filtering() {
-            return self.nest.press(key);
+        if self.is_typing() {
+            return self.press_on_screen(key);
         }
         match key.code {
             KeyCode::Char('p') if is_control => return self.open_finder(true),
@@ -274,6 +284,7 @@ impl App {
             KeyCode::Char('q') => self.should_quit = true,
             KeyCode::Char('?') => self.dialog = Some(Dialog::Help(help::keys_of(self))),
             KeyCode::Char('r') => return self.refresh(),
+            KeyCode::Char('U') => return self.preview("Undo".to_owned(), Query::Undo),
             KeyCode::Char('1') => return self.open(Tab::Changes),
             KeyCode::Char('2') => return self.open(Tab::History),
             KeyCode::Char('3') => return self.open(Tab::Branches),
@@ -291,12 +302,31 @@ impl App {
             Topic::Problems | Topic::Commit => {}
             Topic::Impact => self.impact.fail(reason),
             Topic::Nest => self.nest.fail(reason),
+            Topic::Plan => {
+                self.close_preview();
+                self.message = Some(Message::Problem(reason));
+            }
             _ => self.message = Some(Message::Problem(reason)),
         }
     }
 
-    fn is_filtering(&self) -> bool {
-        self.tab == Tab::Nest && self.pages.is_empty() && self.nest.is_typing()
+    /// Whether letters are text here instead of keys.
+    pub fn is_typing(&self) -> bool {
+        match self.pages.last() {
+            Some(Page::Signature(page)) => page.is_typing(),
+            Some(_) => false,
+            None => self.tab == Tab::Nest && self.nest.is_typing(),
+        }
+    }
+
+    fn paste(&mut self, text: &str) {
+        if !self.is_typing() {
+            return;
+        }
+        match self.pages.last_mut() {
+            Some(Page::Signature(page)) => page.paste(text),
+            _ => self.nest.paste(text),
+        }
     }
 
     fn press_on_screen(&mut self, key: &KeyEvent) -> Vec<Effect> {
@@ -305,6 +335,8 @@ impl App {
                 Page::Blame(page) => page.press(key),
                 Page::Code(page) => page.press(key, &self.root),
                 Page::Places(page) => page.press(key),
+                Page::Preview(page) => page.press(key),
+                Page::Signature(page) => page.press(key),
             };
             return effects.unwrap_or_else(|| {
                 self.pages.pop();
@@ -334,7 +366,13 @@ impl App {
         self.tab = tab;
         self.pages.clear();
         self.wanted_blame = None;
-        let mut effects = vec![Effect::Drop(Topic::Places), Effect::Drop(Topic::Definition)];
+        let topics = [
+            Topic::Places,
+            Topic::Definition,
+            Topic::Signature,
+            Topic::Plan,
+        ];
+        let mut effects = topics.map(Effect::Drop).to_vec();
         effects.extend(self.refresh());
         if tab == Tab::Problems {
             effects.extend(self.problems.open());
@@ -347,11 +385,17 @@ impl App {
 
     // What lies below may have missed changes while it was covered.
     fn go_back(&mut self) -> Vec<Effect> {
-        let mut effects = vec![Effect::Drop(Topic::Places), Effect::Drop(Topic::Describe)];
+        let topics = [
+            Topic::Places,
+            Topic::Describe,
+            Topic::Signature,
+            Topic::Plan,
+        ];
+        let mut effects = topics.map(Effect::Drop).to_vec();
         match self.pages.last_mut() {
             Some(Page::Code(page)) => effects.extend(page.refresh()),
             Some(Page::Places(page)) => effects.extend(page.refresh()),
-            Some(Page::Blame(_)) => {}
+            Some(Page::Blame(_) | Page::Preview(_) | Page::Signature(_)) => {}
             None if self.tab == Tab::Problems => effects.extend(self.problems.open()),
             None => {}
         }
@@ -384,6 +428,7 @@ impl App {
             }
             ClientEvent::Disconnected { reason } => {
                 self.connection = Connection::Lost { reason };
+                self.lose_write();
                 self.wait_for_project();
                 // Files can change while nobody watches.
                 self.impact.expire();
@@ -434,8 +479,15 @@ impl App {
             *check = Check::default();
         }
         for page in &mut self.pages {
-            if let Page::Places(places) = page {
-                places.restart();
+            match page {
+                Page::Places(places) => places.restart(),
+                Page::Preview(preview) if !preview.is_writing() => {
+                    // It is held until the project is loaded again.
+                    if let Effect::Ask(topic, query) = preview.restart() {
+                        self.questions.ask(topic, query);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -513,7 +565,7 @@ impl App {
         match self.pages.last_mut() {
             Some(Page::Code(page)) => return page.show_source(file, &mut source),
             Some(Page::Places(page)) => page.show_source(file, &mut source),
-            Some(Page::Blame(_)) => {}
+            Some(Page::Blame(_) | Page::Preview(_) | Page::Signature(_)) => {}
             None => self.problems.show_source(file, &mut source),
         }
         Vec::new()

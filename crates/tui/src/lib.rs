@@ -12,6 +12,7 @@ mod input;
 mod jobs;
 mod lookup;
 mod questions;
+mod refactoring;
 mod runner;
 mod screens;
 #[cfg(test)]
