@@ -1,0 +1,2 @@
+export const PAYMENT_GATEWAY = 'PAYMENT_GATEWAY';
+export const ORDER_LIMIT = 'ORDER_LIMIT';
