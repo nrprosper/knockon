@@ -2,7 +2,7 @@
 source: crates/tui/src/tests/code.rs
 expression: "user.screen(110, 14)"
 ---
-" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1                                shop  main   ready "
+" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact                      shop  main   ready "
 " Usages of find                                                                             1 usage in 1 file "
 " orders.ts  src                                 1  1  export class Orders {                                   "
 "     4  return this.users.find(id).mail;           2    constructor(private users: Users) {}                  "

@@ -5,18 +5,20 @@ use std::sync::Arc;
 
 use knockon_client::ClientEvent;
 use knockon_git::{GitError, Head, Status};
-use knockon_protocol::{ClientMessage, IndexState, Location, PROTOCOL_VERSION, ServerMessage};
+use knockon_protocol::{
+    ClientMessage, ImpactScope, IndexState, Location, PROTOCOL_VERSION, Query, ServerMessage,
+};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::code::{Source, is_code};
-use crate::dialogs::{Answer, Dialog};
+use crate::dialogs::{Answer, Check, Dialog};
 use crate::effect::Effect;
 use crate::event::AppEvent;
 use crate::help;
 use crate::lookup::Lookup;
 use crate::questions::{Questions, Topic};
 use crate::screens::{
-    BlamePage, Branches, Changes, CodePage, Finder, History, PlacesPage, Problems,
+    BlamePage, Branches, Changes, CodePage, Finder, History, Impact, PlacesPage, Problems,
 };
 use crate::widgets::Input;
 use crate::work::{Action, Files, Finished, Loaded, Look};
@@ -34,6 +36,7 @@ pub enum Tab {
     History,
     Branches,
     Problems,
+    Impact,
 }
 
 /// Something opened on top of a screen. Escape goes back to what was there before.
@@ -62,6 +65,7 @@ pub struct App {
     pub history: History,
     pub branches: Branches,
     pub problems: Problems,
+    pub impact: Impact,
     pub pages: Vec<Page>,
     pub finder: Option<Finder>,
     pub dialog: Option<Dialog>,
@@ -94,6 +98,7 @@ impl App {
             history: History::default(),
             branches: Branches::default(),
             problems: Problems::default(),
+            impact: Impact::default(),
             pages: Vec::new(),
             finder: None,
             dialog: None,
@@ -151,7 +156,7 @@ impl App {
             let more = match effect {
                 Effect::Ask(topic, query) => {
                     if self.is_daemon_old {
-                        if topic != Topic::Problems {
+                        if !matches!(topic, Topic::Problems | Topic::Impact | Topic::Commit) {
                             self.message = Some(Message::Problem(DAEMON_IS_OLD.to_owned()));
                         }
                         continue;
@@ -191,7 +196,7 @@ impl App {
     pub fn refresh(&mut self) -> Vec<Effect> {
         let mut looks = vec![Look::Status];
         match self.tab {
-            Tab::Changes | Tab::Problems => {}
+            Tab::Changes | Tab::Problems | Tab::Impact => {}
             Tab::History => looks.push(Look::Log { skip: 0 }),
             Tab::Branches => looks.push(Look::Branches),
         }
@@ -237,10 +242,13 @@ impl App {
         if let Some(dialog) = &mut self.dialog {
             match dialog.press(key) {
                 Answer::Stay => {}
-                Answer::Close => self.dialog = None,
+                Answer::Close => {
+                    self.dialog = None;
+                    return vec![Effect::Drop(Topic::Commit)];
+                }
                 Answer::Do(effect) => {
                     self.dialog = None;
-                    return vec![effect];
+                    return vec![Effect::Drop(Topic::Commit), effect];
                 }
             }
             return Vec::new();
@@ -264,6 +272,7 @@ impl App {
             KeyCode::Char('2') => return self.open(Tab::History),
             KeyCode::Char('3') => return self.open(Tab::Branches),
             KeyCode::Char('4') => return self.open(Tab::Problems),
+            KeyCode::Char('5') => return self.open(Tab::Impact),
             _ => return self.press_on_screen(key),
         }
         Vec::new()
@@ -282,9 +291,9 @@ impl App {
             });
         }
         match (self.tab, key.code) {
-            (Tab::Changes, KeyCode::Char('c')) => self.start_commit(),
+            (Tab::Changes, KeyCode::Char('c')) => return self.start_commit(),
             (Tab::Changes, KeyCode::Char('C')) => match self.changes.staged_count() {
-                0 => self.start_commit(),
+                0 => return self.start_commit(),
                 _ => return vec![Effect::CommitInEditor(String::new())],
             },
             (Tab::Changes, _) => return self.changes.press(key),
@@ -294,6 +303,7 @@ impl App {
             }
             (Tab::Branches, _) => return self.branches.press(key),
             (Tab::Problems, _) => return self.problems.press(key),
+            (Tab::Impact, _) => return self.impact.press(key),
         }
         Vec::new()
     }
@@ -323,15 +333,22 @@ impl App {
         effects
     }
 
-    fn start_commit(&mut self) {
+    fn start_commit(&mut self) -> Vec<Effect> {
         let files = self.changes.staged_count();
         if files == 0 {
             let text = "Nothing is staged. Press space on a file first.";
             self.message = Some(Message::Problem(text.to_owned()));
-            return;
+            return Vec::new();
         }
         let message = mem::take(&mut self.draft);
-        self.dialog = Some(Dialog::Commit { message, files });
+        let check = Check::default();
+        self.dialog = Some(Dialog::Commit {
+            message,
+            files,
+            check,
+        });
+        let scope = ImpactScope::Staged;
+        vec![Effect::Ask(Topic::Commit, Query::Impact { scope })]
     }
 
     fn hear(&mut self, event: ClientEvent) -> Vec<Effect> {
@@ -343,6 +360,8 @@ impl App {
             ClientEvent::Disconnected { reason } => {
                 self.connection = Connection::Lost { reason };
                 self.wait_for_project();
+                // Files can change while nobody watches.
+                self.impact.expire();
             }
             ClientEvent::Message(ServerMessage::Index { state }) => {
                 let is_ready = matches!(state, IndexState::Ready { .. });
@@ -350,10 +369,15 @@ impl App {
                 if !is_ready {
                     self.wait_for_project();
                 }
-                return send(self.questions.set_ready(is_ready));
+                let mut effects = send(self.questions.set_ready(is_ready));
+                if is_ready && self.head.is_some() {
+                    effects.extend(self.impact.update());
+                }
+                return effects;
             }
             ClientEvent::Message(ServerMessage::WorkspaceChanged) => {
                 self.problems.expire();
+                self.impact.expire();
                 return self.refresh();
             }
             ClientEvent::Message(ServerMessage::Response { id, response }) => {
@@ -370,6 +394,10 @@ impl App {
     fn wait_for_project(&mut self) {
         self.questions.set_ready(false);
         self.problems.restart();
+        self.impact.restart();
+        if let Some(Dialog::Commit { check, .. }) = &mut self.dialog {
+            *check = Check::default();
+        }
         for page in &mut self.pages {
             if let Page::Places(places) = page {
                 places.restart();
@@ -386,6 +414,7 @@ impl App {
                     self.head = Some(status.head.clone());
                     let changed = changed_files(&self.root, status);
                     effects.extend(self.problems.update_changed(changed));
+                    effects.extend(self.impact.update());
                 }
                 effects.extend(self.changes.update(status));
                 return effects;
@@ -422,9 +451,11 @@ impl App {
                     return finder.show_matches(&files, &text, matches);
                 }
             }
-            Loaded::Lines(lines) => {
+            Loaded::Lines(places, lines) => {
                 if let Some(Page::Places(page)) = self.pages.last_mut() {
                     page.show_lines(lines);
+                } else {
+                    self.impact.show_lines(&places, lines);
                 }
             }
             Loaded::Source(file, source) => return self.show_source(&file, source),

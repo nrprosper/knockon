@@ -3,7 +3,7 @@
 use knockon_protocol::{Confirmation, ErrorKind, Location, Query, Response};
 
 use crate::app::{App, Message, Page};
-use crate::dialogs::Dialog;
+use crate::dialogs::{Check, Dialog};
 use crate::effect::Effect;
 use crate::questions::Topic;
 use crate::screens::PlacesPage;
@@ -41,6 +41,16 @@ impl App {
             (_, Response::Failed(failure)) => {
                 if topic == Topic::Problems {
                     self.problems.stop();
+                }
+                if topic == Topic::Impact {
+                    self.impact.fail(failure.message);
+                    return Vec::new();
+                }
+                if topic == Topic::Commit {
+                    if let Some(Dialog::Commit { check, .. }) = &mut self.dialog {
+                        *check = Check::Failed;
+                    }
+                    return Vec::new();
                 }
                 if topic == Topic::Confirm {
                     return self.problems.show_confirmation(Confirmation {
@@ -100,6 +110,12 @@ impl App {
                     effects.extend(self.problems.confirm());
                 }
                 return effects;
+            }
+            (Topic::Impact, Response::Impact(page)) => return self.impact.add(page),
+            (Topic::Commit, Response::Impact(page)) => {
+                if let Some(Dialog::Commit { check, .. }) = &mut self.dialog {
+                    check.add(page);
+                }
             }
             (Topic::Confirm, Response::Confirmed(confirmation)) => {
                 return self.problems.show_confirmation(confirmation);

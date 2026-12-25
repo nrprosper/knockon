@@ -6,7 +6,7 @@ pub type Keys = &'static [(&'static str, &'static str)];
 
 pub const EVERYWHERE: Keys = &[
     ("f s", "find a file, find a symbol"),
-    ("1-4", "changes, history, branches, problems"),
+    ("1-5", "changes, history, branches, problems, impact"),
     ("j k", "move, also with the arrow keys"),
     ("g G", "first and last, ctrl+d and ctrl+u by half a page"),
     ("r q", "refresh, quit"),
@@ -43,6 +43,13 @@ const PROBLEMS: Keys = &[
     ("t", "let the project's own TypeScript confirm the errors"),
 ];
 
+const IMPACT: Keys = &[
+    ("tab", "between the changes and what they reach"),
+    ("enter", "open the code"),
+    ("e", "open in your editor"),
+    ("a", "all edits, only staged ones, or the whole branch"),
+];
+
 const BLAME: Keys = &[
     ("enter", "open the commit of a line"),
     ("e", "open in your editor"),
@@ -75,5 +82,6 @@ pub fn keys_of(app: &App) -> Keys {
         (None, Tab::History) => HISTORY,
         (None, Tab::Branches) => BRANCHES,
         (None, Tab::Problems) => PROBLEMS,
+        (None, Tab::Impact) => IMPACT,
     }
 }

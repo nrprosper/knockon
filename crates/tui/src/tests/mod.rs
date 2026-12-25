@@ -3,5 +3,6 @@
 mod code;
 mod daemon;
 mod flows;
+mod impact;
 mod looks;
 mod user;

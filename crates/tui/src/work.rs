@@ -43,7 +43,7 @@ pub enum Loaded {
     Files(Result<Files, GitError>),
     Match(Arc<Files>, String, Vec<Match>),
     Source(PathBuf, Result<Source, String>),
-    Lines(Vec<String>),
+    Lines(Vec<(PathBuf, u32)>, Vec<String>),
 }
 
 /// Every file of the project.
@@ -133,7 +133,10 @@ impl Loaded {
                 let source = Source::read(&file).map_err(|error| error.to_string());
                 Self::Source(file, source)
             }
-            Look::Lines(places) => Self::Lines(read_lines(&places)),
+            Look::Lines(places) => {
+                let lines = read_lines(&places);
+                Self::Lines(places, lines)
+            }
         }
     }
 }
