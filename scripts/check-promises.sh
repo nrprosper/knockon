@@ -10,6 +10,7 @@ trap 'rm -rf "$work"' EXIT
 
 cp -r fixtures/nest-sample "$work/project"
 git -C "$work/project" init --quiet
+echo 'node_modules/' > "$work/project/.gitignore"
 git -C "$work/project" add --all
 fingerprint() { (cd "$work/project" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
 
