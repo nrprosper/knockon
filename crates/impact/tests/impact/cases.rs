@@ -1,3 +1,5 @@
+use knockon_engine::EngineError;
+use knockon_impact::ImpactError;
 use knockon_protocol::ImpactScope;
 
 use crate::support::Project;
@@ -256,4 +258,26 @@ fn packages_that_must_be_built_first_are_named() {
     let found = project.impact();
     assert_eq!(found.unseen, NOTHING);
     assert_eq!(found.breaks, ["orders/index.ts:2"]);
+}
+
+#[test]
+fn an_edit_inside_a_body_checks_no_other_file() {
+    let project = shop("inside-a-body");
+    project.replace("src/price.ts", "amount * 2", "amount * 4");
+    let inside = project.impact();
+    assert_eq!(inside.steps, 2, "one symbol and its own file: {inside:?}");
+    assert_ne!(inside.used_at, NOTHING);
+    project.replace("src/price.ts", "amount: number", "amount: string");
+    assert!(project.impact().steps > 2);
+}
+
+#[test]
+fn a_cancelled_analysis_stops_without_a_last_page() {
+    let project = shop("cancelled");
+    project.replace("src/price.ts", "amount: number", "amount: string");
+    let (result, pages) = project.cancelled_impact();
+    let is_cancelled = matches!(result, Err(ImpactError::Engine(EngineError::Cancelled)));
+    assert!(is_cancelled, "{result:?}");
+    assert!(pages.iter().all(|page| !page.last));
+    assert_ne!(project.impact().breaks, NOTHING, "the next one still works");
 }

@@ -7,7 +7,7 @@ use std::process::Command;
 use knockon_engine::native::NativeEngine;
 use knockon_engine::{Cancel, ChangeKind, CodeEngine, FileChange, is_skipped};
 use knockon_git::Repository;
-use knockon_impact::analyse;
+use knockon_impact::{ImpactError, analyse};
 use knockon_protocol::{EditKind, ImpactPage, ImpactScope, Location};
 
 /// A committed project with a running engine.
@@ -90,6 +90,18 @@ impl Project {
         self.impact_of(ImpactScope::Uncommitted)
     }
 
+    /// Cancels as soon as the first page arrives.
+    pub fn cancelled_impact(&self) -> (Result<(), ImpactError>, Vec<ImpactPage>) {
+        let (cancel, pages) = (Cancel::default(), RefCell::new(Vec::new()));
+        let respond = |page| {
+            pages.borrow_mut().push(page);
+            cancel.cancel();
+        };
+        let scope = ImpactScope::Uncommitted;
+        let result = analyse(&self.engine, &self.repository, scope, &cancel, &respond);
+        (result, pages.into_inner())
+    }
+
     pub fn impact_of(&self, scope: ImpactScope) -> Impact {
         let pages = RefCell::new(Vec::new());
         let respond = |page| pages.borrow_mut().push(page);
@@ -117,6 +129,8 @@ pub struct Impact {
     pub base: String,
     pub is_partial: bool,
     pub unseen: Vec<String>,
+    /// Changed symbols and checked files.
+    pub steps: u32,
 }
 
 impl Impact {
@@ -128,6 +142,7 @@ impl Impact {
             base: pages[0].base.clone(),
             is_partial: last.is_partial,
             unseen: last.unseen_packages.clone(),
+            steps: last.total,
             ..Self::default()
         };
         let mut names = Vec::new();
