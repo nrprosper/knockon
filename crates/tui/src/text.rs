@@ -55,6 +55,14 @@ pub fn age(time: i64, now: i64) -> String {
     format!("{count}{unit}")
 }
 
+/// The end of a path. Folders often say more than the file, as in `users/services/users.ts`.
+pub fn short_name(root: &Path, file: &Path) -> String {
+    let path = short_path(root, file);
+    let mut slashes = path.rmatch_indices('/');
+    let start = slashes.nth(2).map_or(0, |(at, _)| at + 1);
+    path[start..].to_owned()
+}
+
 /// A path as people write it: from the project's folder, or from the package it belongs to.
 pub fn short_path(root: &Path, file: &Path) -> String {
     let path = file.strip_prefix(root).unwrap_or(file);

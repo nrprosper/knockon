@@ -11,6 +11,7 @@ publish.workspace = true
 knockon-engine.workspace = true
 knockon-git.workspace = true
 knockon-impact.workspace = true
+knockon-nest.workspace = true
 knockon-protocol.workspace = true
 notify.workspace = true
 rustix = { workspace = true, features = ["fs", "net", "process"] }

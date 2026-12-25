@@ -3,7 +3,7 @@ use std::env;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -12,6 +12,7 @@ use super::ownership;
 use super::projects::find_configs;
 use super::rpc::Rpc;
 use super::scratch::Scratch;
+use super::trees::Trees;
 use super::uri;
 use crate::{Cancel, ChangeKind, EngineError, FileChange, OnProgress};
 
@@ -23,8 +24,10 @@ pub struct NativeEngine {
     configs: Mutex<Vec<PathBuf>>,
     adjusted: Mutex<HashMap<PathBuf, Adjusted>>,
     shortened: Mutex<HashMap<PathBuf, Vec<PathBuf>>>,
+    members: Mutex<HashMap<PathBuf, Arc<HashSet<PathBuf>>>>,
     pub(super) files: u32,
     pub(super) scratch: Scratch,
+    pub(super) trees: Trees,
 }
 
 #[derive(Default)]
@@ -65,8 +68,10 @@ impl NativeEngine {
             configs: Mutex::default(),
             adjusted: Mutex::default(),
             shortened: Mutex::default(),
+            members: Mutex::default(),
             files: 0,
             scratch: Scratch::default(),
+            trees: Trees::default(),
         };
         engine.scratch.prepare(&engine.server)?;
         engine.files = engine.load_projects(on_progress)?;
@@ -219,7 +224,30 @@ impl NativeEngine {
         Some(reply["config"].take()).filter(Value::is_object)
     }
 
-    pub(super) fn files_of(&self, config: &Path) -> Option<Vec<PathBuf>> {
+    /// The files of a project, remembered until files come or go.
+    pub(super) fn members_of(&self, config: &Path) -> Arc<HashSet<PathBuf>> {
+        // Kept locked while it asks, so an old answer can't outlive `forget_members`.
+        let mut members = lock(&self.members);
+        let files = members.entry(config.to_owned()).or_insert_with(|| {
+            let files = self.files_of(config).unwrap_or_default();
+            Arc::new(files.into_iter().collect())
+        });
+        Arc::clone(files)
+    }
+
+    pub(super) fn forget_members(&self, changes: &[FileChange]) {
+        let is_config = |file: &Path| {
+            file.extension()
+                .is_some_and(|extension| extension == "json")
+        };
+        let matters =
+            |change: &FileChange| change.kind != ChangeKind::Changed || is_config(&change.file);
+        if changes.iter().any(matters) {
+            lock(&self.members).clear();
+        }
+    }
+
+    fn files_of(&self, config: &Path) -> Option<Vec<PathBuf>> {
         let parsed = self
             .api
             .request(

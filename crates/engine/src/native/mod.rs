@@ -7,6 +7,7 @@ mod confirm;
 mod declarations;
 mod description;
 mod engine;
+mod origins;
 mod ownership;
 mod problems;
 mod projects;
@@ -15,6 +16,7 @@ mod rpc;
 mod scratch;
 mod symbols;
 mod syntax;
+mod trees;
 mod uri;
 mod versions;
 

@@ -26,6 +26,8 @@ fn every_labelled_change_reaches_what_it_should() {
         assert_eq!(found.touches, strings(&change["touches"]), "{name}");
         assert_eq!(found.used_at, strings(&change["usedAt"]), "{name}");
         assert_eq!(found.tests, strings(&change["tests"]), "{name}");
+        assert_eq!(found.routes, strings(&change["routes"]), "{name}");
+        assert_eq!((found.missing.len(), found.lost_routes.len()), (0, 0));
         let breaks = strings(&change["breaks"]);
         let breaks: Vec<_> = breaks
             .iter()
@@ -35,4 +37,17 @@ fn every_labelled_change_reaches_what_it_should() {
         project.replace(text("file"), text("with"), text("replace"));
     }
     assert_eq!(project.impact().touches, [""; 0]);
+    for change in labels["startupBreaks"].as_array().unwrap() {
+        let text = |key: &str| change[key].as_str().unwrap();
+        project.replace(text("file"), text("replace"), text("with"));
+        let found = project.impact();
+        assert_eq!(
+            found.missing,
+            strings(&change["missing"]),
+            "{}",
+            text("name")
+        );
+        project.git(&["checkout", "--quiet", "--", text("file")]);
+        project.changed(text("file"));
+    }
 }

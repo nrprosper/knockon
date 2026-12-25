@@ -25,7 +25,8 @@ pub struct Walk {
     pub direct: Vec<Location>,
     pub spans: Vec<Span>,
     pub tests: Vec<AffectedTest>,
-    seen: HashSet<Location>,
+    /// Every symbol on the way, with the changed one.
+    pub seen: HashSet<Location>,
     seen_tests: HashSet<(PathBuf, u32)>,
     waiting: VecDeque<(Location, u32)>,
 }
@@ -87,6 +88,28 @@ impl<'a> Explorer<'a> {
             self.visit(place, 0, &mut walk)?;
         }
         Ok(walk)
+    }
+
+    /// The lines of the symbol that is declared in a place.
+    pub fn lines_of(&mut self, place: &Location) -> Result<Option<Range<u32>>, EngineError> {
+        let source = self.source_of(&place.file)?;
+        let mut declarations = source.declarations.iter();
+        let found = declarations.find(|found| found.symbol.line == place.line);
+        Ok(found.map(|found| found.lines.clone()))
+    }
+
+    /// The test that a line of code is in.
+    pub fn test_at(&mut self, file: &Path, line: u32) -> Result<Option<AffectedTest>, EngineError> {
+        let source = self.source_of(file)?;
+        Ok(source.test_around(line).map(|(index, name)| AffectedTest {
+            change: None,
+            name,
+            location: Location {
+                file: file.to_owned(),
+                line: source.declarations[index].symbol.line,
+                column: 1,
+            },
+        }))
     }
 
     /// Follows a walk to its end, the closest symbols first.

@@ -625,6 +625,7 @@ dependencies = [
  "knockon-engine",
  "knockon-git",
  "knockon-impact",
+ "knockon-nest",
  "knockon-protocol",
  "notify",
  "rustix",
@@ -644,6 +645,17 @@ version = "0.1.0"
 
 [[package]]
 name = "knockon-impact"
+version = "0.1.0"
+dependencies = [
+ "knockon-engine",
+ "knockon-git",
+ "knockon-nest",
+ "knockon-protocol",
+ "serde_json",
+]
+
+[[package]]
+name = "knockon-nest"
 version = "0.1.0"
 dependencies = [
  "knockon-engine",

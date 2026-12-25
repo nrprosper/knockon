@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use knockon_protocol::Confirmation;
@@ -51,21 +51,16 @@ impl NativeEngine {
 
     /// Groups code files by the nearest project that includes them.
     pub(super) fn by_config(&self, files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
-        let mut known: HashMap<PathBuf, HashSet<PathBuf>> = HashMap::new();
         let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for file in files.iter().filter(|file| is_code(file)) {
-            if let Some(config) = self.config_of(file, &mut known) {
+            if let Some(config) = self.config_of(file) {
                 groups.entry(config).or_default().push(file.clone());
             }
         }
         groups
     }
 
-    fn config_of(
-        &self,
-        file: &Path,
-        known: &mut HashMap<PathBuf, HashSet<PathBuf>>,
-    ) -> Option<PathBuf> {
+    fn config_of(&self, file: &Path) -> Option<PathBuf> {
         let mut configs: Vec<_> = self
             .configs()
             .into_iter()
@@ -76,12 +71,7 @@ impl NativeEngine {
             })
             .collect();
         configs.sort_by_key(|config| std::cmp::Reverse(config.components().count()));
-        configs.into_iter().find(|config| {
-            let files = known.entry(config.clone()).or_insert_with(|| {
-                let files = self.files_of(config).unwrap_or_default();
-                files.into_iter().collect()
-            });
-            files.contains(file)
-        })
+        let mut configs = configs.into_iter();
+        configs.find(|config| self.members_of(config).contains(file))
     }
 }

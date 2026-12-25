@@ -46,6 +46,10 @@ impl App {
                     self.impact.fail(failure.message);
                     return Vec::new();
                 }
+                if topic == Topic::Nest {
+                    self.nest.fail(failure.message);
+                    return Vec::new();
+                }
                 if topic == Topic::Commit {
                     if let Some(Dialog::Commit { check, .. }) = &mut self.dialog {
                         *check = Check::Failed;
@@ -111,10 +115,11 @@ impl App {
                 }
                 return effects;
             }
-            (Topic::Impact, Response::Impact(page)) => return self.impact.add(page),
+            (Topic::Impact, Response::Impact(page)) => return self.impact.add(*page),
+            (Topic::Nest, Response::Nest(page)) => self.nest.add(page),
             (Topic::Commit, Response::Impact(page)) => {
                 if let Some(Dialog::Commit { check, .. }) = &mut self.dialog {
-                    check.add(page);
+                    check.add(*page);
                 }
             }
             (Topic::Confirm, Response::Confirmed(confirmation)) => {

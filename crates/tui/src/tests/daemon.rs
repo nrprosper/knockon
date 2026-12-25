@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use knockon_protocol::{
-    ClientMessage, Confirmation, ErrorKind, Failure, ImpactPage, ImpactScope, Location,
+    ClientMessage, Confirmation, ErrorKind, Failure, ImpactPage, ImpactScope, Location, NestPage,
     OutlineSymbol, Problem, ProblemsPage, Query, Response, ServerMessage, Symbol, SymbolKind,
     UsagesPage,
 };
@@ -18,6 +18,7 @@ pub struct Daemon {
     pub is_allowed: Option<bool>,
     pub impact: Vec<ImpactPage>,
     pub staged_impact: Vec<ImpactPage>,
+    pub nest: Vec<NestPage>,
     pub asked: Vec<Query>,
 }
 
@@ -129,8 +130,10 @@ impl Daemon {
                     ImpactScope::Staged => &self.staged_impact,
                     ImpactScope::Uncommitted | ImpactScope::Branch => &self.impact,
                 };
-                pages.iter().cloned().map(Response::Impact).collect()
+                let pages = pages.iter().cloned().map(Box::new);
+                pages.map(Response::Impact).collect()
             }
+            Query::Nest => self.nest.iter().cloned().map(Response::Nest).collect(),
             Query::Status | Query::Unknown => Vec::new(),
         }
     }

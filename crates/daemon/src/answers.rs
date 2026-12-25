@@ -1,10 +1,12 @@
+use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use knockon_engine::{Cancel, CodeEngine, EngineError, Position};
+use knockon_engine::{Cancel, CodeEngine, EngineError, Position, Version};
 use knockon_git::Repository;
 use knockon_impact::{ImpactError, analyse};
-use knockon_protocol::{Location, Problem, ProblemsPage, Query, Response, UsagesPage};
+use knockon_nest::Nest;
+use knockon_protocol::{Location, NestPage, Problem, ProblemsPage, Query, Response, UsagesPage};
 
 use crate::state::Shared;
 
@@ -71,8 +73,15 @@ pub fn answer(
             let engine = engine()?;
             let repository = Repository::new(shared.root.clone());
             return analyse(engine.as_ref(), &repository, scope, cancel, &|page| {
-                respond(Response::Impact(page));
+                respond(Response::Impact(Box::new(page)));
             });
+        }
+        Query::Nest => {
+            let engine = engine()?;
+            let repository = Repository::new(shared.root.clone());
+            let now = Version::default();
+            let nest = knockon_nest::read(engine.as_ref(), &repository, &now, cancel)?;
+            send_nest(nest, respond);
         }
         Query::Trust => respond(Response::Trust {
             typescript: engine()?.other_typescript(),
@@ -135,6 +144,26 @@ fn send_problems(
     Ok(())
 }
 
+fn send_nest(nest: Nest, respond: &impl Fn(Response)) {
+    let missing = nest.missing();
+    let mut modules = nest.modules.into_iter();
+    let mut routes = nest.routes.into_iter();
+    let mut page = NestPage {
+        missing,
+        ..NestPage::default()
+    };
+    loop {
+        page.modules = modules.by_ref().take(PAGE_SIZE).collect();
+        page.routes = routes.by_ref().take(PAGE_SIZE).collect();
+        page.last = modules.len() + routes.len() == 0;
+        let is_last = page.last;
+        respond(Response::Nest(mem::take(&mut page)));
+        if is_last {
+            return;
+        }
+    }
+}
+
 fn page(problems: Vec<Problem>, checked: u32, total: u32) -> Response {
     Response::Problems(ProblemsPage {
         problems,
@@ -146,4 +175,54 @@ fn page(problems: Vec<Problem>, checked: u32, total: u32) -> Response {
 
 fn count(length: usize) -> u32 {
     u32::try_from(length).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use knockon_protocol::NestRoute;
+
+    use super::*;
+
+    fn pages(routes: usize) -> Vec<NestPage> {
+        let route = |line| NestRoute {
+            method: "GET".to_owned(),
+            path: format!("/{line}"),
+            own_path: format!("/{line}"),
+            handler: "Users.find".to_owned(),
+            location: Location {
+                file: "/a.ts".into(),
+                line,
+                column: 1,
+            },
+            module: None,
+            in_app: true,
+            guards: Vec::new(),
+        };
+        let mut nest = Nest::default();
+        nest.routes = (1..).map(route).take(routes).collect();
+        let pages = RefCell::new(Vec::new());
+        send_nest(nest, &|response| match response {
+            Response::Nest(page) => pages.borrow_mut().push(page),
+            other => panic!("unexpected {other:?}"),
+        });
+        pages.into_inner()
+    }
+
+    #[test]
+    fn a_large_app_comes_in_pages() {
+        let pages = pages(450);
+        let lengths: Vec<_> = pages.iter().map(|page| page.routes.len()).collect();
+        assert_eq!(lengths, [200, 200, 50]);
+        let last: Vec<_> = pages.iter().map(|page| page.last).collect();
+        assert_eq!(last, [false, false, true]);
+        assert_eq!(pages[2].routes[49].path, "/450");
+    }
+
+    #[test]
+    fn a_project_without_nest_still_gets_an_answer() {
+        let pages = pages(0);
+        assert!(pages.len() == 1 && pages[0].last);
+    }
 }

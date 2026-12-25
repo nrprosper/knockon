@@ -57,6 +57,7 @@ impl Session {
             .status();
         assert!(git.unwrap().success());
         for (name, text) in files {
+            fs::create_dir_all(project.join(name).parent().unwrap()).unwrap();
             fs::write(project.join(name), text).unwrap();
         }
         // A file instead of a folder keeps the daemon from starting.
@@ -103,7 +104,7 @@ impl Session {
         }
     }
 
-    /// Waits for text, wherever it is drawn. Terminals skip blanks that are already there.
+    /// Waits for text, wherever it is drawn. Letters that are already there are skipped.
     fn wait_for(&mut self, text: &str) {
         let wanted = text.replace(' ', "");
         let deadline = Instant::now() + WAIT;
@@ -222,16 +223,9 @@ fn shows_what_an_edit_breaks_before_the_commit() {
     ];
     let mut session = Session::open("impact", "none", &files, true);
     session.wait_for("ready");
-    let project = session.folder.join("project");
-    let commit = "git add --all && git -c user.name=Ada -c user.email=ada@example.com \
-                  -c commit.gpgSign=false commit --quiet --message 'chore: save'";
-    let saved = Command::new("sh")
-        .args(["-c", commit])
-        .current_dir(&project)
-        .status();
-    assert!(saved.unwrap().success());
+    let project = session.commit();
     session.press("5");
-    session.wait_for("No code has changed");
+    session.wait_for("the last commit");
     fs::write(
         project.join("price.ts"),
         price.replace("count: number", "count: string"),
@@ -245,7 +239,66 @@ fn shows_what_an_edit_breaks_before_the_commit() {
     fs::remove_dir_all(&session.folder).unwrap();
 }
 
+#[test]
+fn reads_an_app_and_warns_before_it_can_no_longer_start() {
+    let common = "export declare function Module(options: object): ClassDecorator;\n\
+                  export declare function Injectable(): ClassDecorator;\n\
+                  export declare function Controller(path: string): ClassDecorator;\n\
+                  export declare function Get(path?: string): MethodDecorator;\n";
+    let module = "import { Module } from '@nestjs/common';\n\
+                  import { Prices, Shop } from './shop';\n\
+                  @Module({ controllers: [Shop], providers: [Prices] })\n\
+                  export class ShopModule {}\n";
+    let shop = "import { Controller, Get, Injectable } from '@nestjs/common';\n\
+                @Injectable()\nexport class Prices {}\n\
+                @Controller('shop')\nexport class Shop {\n  constructor(private prices: Prices) {}\n  \
+                @Get('total')\n  total() {\n    return this.prices;\n  }\n}\n";
+    let files = [
+        (
+            "tsconfig.json",
+            r#"{ "compilerOptions": { "experimentalDecorators": true } }"#,
+        ),
+        (".gitignore", "node_modules\n"),
+        (
+            "node_modules/@nestjs/common/package.json",
+            r#"{ "name": "@nestjs/common", "version": "1.0.0", "types": "index.d.ts" }"#,
+        ),
+        ("node_modules/@nestjs/common/index.d.ts", common),
+        ("shop.module.ts", module),
+        ("shop.ts", shop),
+    ];
+    let mut session = Session::open("nest", "none", &files, true);
+    session.wait_for("ready");
+    let project = session.commit();
+    session.press("6");
+    session.wait_for("/shop/total");
+    session.press("5");
+    session.wait_for("the last commit");
+    let edited = module.replace("providers: [Prices]", "providers: []");
+    fs::write(project.join("shop.module.ts"), edited).unwrap();
+    session.wait_for("Prices for Shop in ShopModule");
+    session.press("6");
+    session.wait_for("1 missing provider");
+    session.press("q");
+    assert!(Session::exit(&mut session.child).success());
+
+    session.stop_daemon();
+    fs::remove_dir_all(&session.folder).unwrap();
+}
+
 impl Session {
+    fn commit(&self) -> PathBuf {
+        let project = self.folder.join("project");
+        let commit = "git add --all && git -c user.name=Ada -c user.email=ada@example.com \
+                      -c commit.gpgSign=false commit --quiet --message 'chore: save'";
+        let saved = Command::new("sh")
+            .args(["-c", commit])
+            .current_dir(&project)
+            .status();
+        assert!(saved.unwrap().success());
+        project
+    }
+
     fn stop_daemon(&self) {
         let project = self.folder.join("project").canonicalize().unwrap();
         let endpoint = Endpoint::new(&self.folder.join("runtime"), &project);

@@ -4,9 +4,9 @@
 
 knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to code intelligence: change a method, and it shows who uses it, which types no longer fit and which tests are affected. It is keyboard-driven and has no text editor of its own, so files open in yours.
 
-![Two edits, the ten errors they cause, the tests that run them and the code that uses them](docs/images/impact.png)
+![Two edits, the ten errors they cause, and the routes and tests that run them](docs/images/impact.png)
 
-> **Status: early development.** Today it shows what your edits break, beside a fast Git interface, search, definitions, usages and type errors. Next comes NestJS: modules, providers, routes and guards.
+> **Status: early development.** Today it shows what your edits break, NestJS apps included, beside a fast Git interface, search, definitions, usages and type errors. Next comes refactoring.
 
 ## Roadmap
 
@@ -16,7 +16,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 | 1. Git | Changed files, diffs, stage, commit, log, branches, blame | In review |
 | 2. Intelligence | File and symbol search, definition, usages, type errors | In review |
 | 3. Impact | Usages, new type errors and affected tests for each change | In review |
-| 4. NestJS | Module graph, DI providers, routes, guards | Planned |
+| 4. NestJS | Module graph, DI providers, routes, guards | In review |
 | 5. Refactoring | Rename, move, change signature | Planned |
 | 6. Run | Scripts, tests, terminal panes | Planned |
 | 7. Agents | CLI and MCP server for coding agents | Planned |
@@ -42,7 +42,7 @@ target/release/knockon ~/code/my-nest-app
 |---|---|
 | `f` | Find a file. `users:42` goes to line 42 |
 | `s` | Find a class, function, method or other symbol |
-| `1` to `5` | Changes, history, branches, problems, impact |
+| `1` to `6` | Changes, history, branches, problems, impact, NestJS |
 | `j` `k`, arrows, `g` `G` | Move, first, last |
 | `Tab` | Between the list and the diff |
 | `n` `p` | Next and previous change in a diff |
@@ -60,12 +60,28 @@ target/release/knockon ~/code/my-nest-app
 Press `5`. On the left is each class, method, property or function you changed. On the right is what that change does:
 
 - **Breaks:** type errors that weren't there before your edits. Old errors are left out.
-- **Tests that run it:** tests that reach the change, directly or through other code.
+- **Routes that run it:** the NestJS routes whose handler or guards reach the change.
+- **Tests that run it:** tests that reach the change, directly, through other code or by requesting one of those routes.
 - **Used by:** the code that uses it.
 
 `a` switches between everything that isn't committed, only what is staged, and the whole branch. The same check runs on the staged files while you write a commit message.
 
 An edit that keeps the type of a function can't break its users, so knockon says so quickly. In a monorepo, a package may only see the last build of another one. knockon then names that package, because the errors would show up only after a build.
+
+### What a NestJS app needs to start
+
+Some edits pass the type checker and still break the app. Here one edit takes an import out of a module, and another takes a guard off a controller:
+
+![An edit that keeps the app from starting, and two routes that lost their guard](docs/images/nest.png)
+
+- **Nest can't start without:** a class asks for a provider that its module no longer has.
+- **Routes that lost a guard, routes that are gone:** compared with the last commit.
+
+Press `6` for the app itself. `a` goes from routes to modules to providers, `/` filters, and `Enter` opens the code. Routes show their whole path with prefix and version, and every guard in the order they run.
+
+![The modules of an app, and what one of them holds](docs/images/modules.png)
+
+knockon reads all this from the code and never runs it. A module that is put together while the app runs is marked *partly known*, and nothing is reported as missing from it.
 
 ### Reading code
 

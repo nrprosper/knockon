@@ -7,6 +7,7 @@ mod finder;
 mod findings;
 mod history;
 mod impact;
+mod nest;
 mod places;
 mod problems;
 
@@ -21,8 +22,10 @@ pub use branches::{Branches, distance};
 pub use changes::{Changes, letter};
 pub use code::CodePage;
 pub use finder::Finder;
+pub use findings::Findings;
 pub use history::History;
 pub use impact::Impact;
+pub use nest::Nest;
 pub use places::PlacesPage;
 pub use problems::Problems;
 

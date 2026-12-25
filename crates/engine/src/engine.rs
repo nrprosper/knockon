@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use knockon_protocol::{Confirmation, Location, OutlineSymbol, Problem, Symbol};
 
-use crate::{Cancel, EngineError};
+use crate::{Cancel, EngineError, Syntax};
 
 /// Reports how many parts of the project are loaded, out of how many.
 pub type OnProgress = Box<dyn Fn(u32, u32) + Send>;
@@ -65,6 +66,16 @@ pub struct Version {
     pub texts: HashMap<PathBuf, String>,
     /// Files that don't exist in this version.
     pub missing: Vec<PathBuf>,
+}
+
+/// What a name stands for, through every import on the way.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Origin {
+    pub file: PathBuf,
+    /// The number of the declaration in the syntax of its file.
+    pub node: usize,
+    /// How the file that declares it calls it.
+    pub name: String,
 }
 
 pub trait CodeEngine: Send + Sync {
@@ -135,6 +146,22 @@ pub trait CodeEngine: Send + Sync {
         places: &[Position],
         cancel: &Cancel,
     ) -> Result<Vec<Option<String>>, EngineError>;
+
+    /// Reads the syntax of files in a version of the code. Files that aren't there give nothing.
+    fn syntax(
+        &self,
+        version: &Version,
+        files: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Option<Arc<Syntax>>>, EngineError>;
+
+    /// Finds out what names stand for. Each file comes with offsets in UTF-16 units.
+    fn origins(
+        &self,
+        version: &Version,
+        names: &[(PathBuf, Vec<u32>)],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Option<Origin>>>, EngineError>;
 
     /// Whether the project of one file reads another file itself, and not what was built from it.
     fn sees(&self, from: &Path, file: &Path, cancel: &Cancel) -> Result<bool, EngineError>;

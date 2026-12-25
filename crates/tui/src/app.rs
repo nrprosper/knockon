@@ -18,7 +18,7 @@ use crate::help;
 use crate::lookup::Lookup;
 use crate::questions::{Questions, Topic};
 use crate::screens::{
-    BlamePage, Branches, Changes, CodePage, Finder, History, Impact, PlacesPage, Problems,
+    BlamePage, Branches, Changes, CodePage, Finder, History, Impact, Nest, PlacesPage, Problems,
 };
 use crate::widgets::Input;
 use crate::work::{Action, Files, Finished, Loaded, Look};
@@ -37,6 +37,7 @@ pub enum Tab {
     Branches,
     Problems,
     Impact,
+    Nest,
 }
 
 /// Something opened on top of a screen. Escape goes back to what was there before.
@@ -66,6 +67,7 @@ pub struct App {
     pub branches: Branches,
     pub problems: Problems,
     pub impact: Impact,
+    pub nest: Nest,
     pub pages: Vec<Page>,
     pub finder: Option<Finder>,
     pub dialog: Option<Dialog>,
@@ -99,6 +101,7 @@ impl App {
             branches: Branches::default(),
             problems: Problems::default(),
             impact: Impact::default(),
+            nest: Nest::default(),
             pages: Vec::new(),
             finder: None,
             dialog: None,
@@ -120,12 +123,14 @@ impl App {
         let effects = match event {
             AppEvent::Key(key) if key.kind != KeyEventKind::Release => self.press(&key),
             AppEvent::Paste(text) => {
+                let is_filtering = self.is_filtering();
                 match (&mut self.dialog, &mut self.finder) {
                     (Some(dialog), _) => dialog.paste(&text),
                     (None, Some(finder)) => {
                         let effects = finder.paste(&text);
                         return self.carry_out(effects);
                     }
+                    (None, None) if is_filtering => self.nest.paste(&text),
                     (None, None) => {}
                 }
                 Vec::new()
@@ -156,9 +161,7 @@ impl App {
             let more = match effect {
                 Effect::Ask(topic, query) => {
                     if self.is_daemon_old {
-                        if !matches!(topic, Topic::Problems | Topic::Impact | Topic::Commit) {
-                            self.message = Some(Message::Problem(DAEMON_IS_OLD.to_owned()));
-                        }
+                        self.explain_old_daemon(topic);
                         continue;
                     }
                     let messages = self.questions.ask(topic, query);
@@ -196,7 +199,7 @@ impl App {
     pub fn refresh(&mut self) -> Vec<Effect> {
         let mut looks = vec![Look::Status];
         match self.tab {
-            Tab::Changes | Tab::Problems | Tab::Impact => {}
+            Tab::Changes | Tab::Problems | Tab::Impact | Tab::Nest => {}
             Tab::History => looks.push(Look::Log { skip: 0 }),
             Tab::Branches => looks.push(Look::Branches),
         }
@@ -259,6 +262,9 @@ impl App {
                 vec![Effect::Drop(Topic::Symbols), Effect::Drop(Topic::Outline)]
             });
         }
+        if self.is_filtering() {
+            return self.nest.press(key);
+        }
         match key.code {
             KeyCode::Char('p') if is_control => return self.open_finder(true),
             KeyCode::Char('t') if is_control => return self.open_finder(false),
@@ -273,9 +279,24 @@ impl App {
             KeyCode::Char('3') => return self.open(Tab::Branches),
             KeyCode::Char('4') => return self.open(Tab::Problems),
             KeyCode::Char('5') => return self.open(Tab::Impact),
+            KeyCode::Char('6') => return self.open(Tab::Nest),
             _ => return self.press_on_screen(key),
         }
         Vec::new()
+    }
+
+    fn explain_old_daemon(&mut self, topic: Topic) {
+        let reason = DAEMON_IS_OLD.to_owned();
+        match topic {
+            Topic::Problems | Topic::Commit => {}
+            Topic::Impact => self.impact.fail(reason),
+            Topic::Nest => self.nest.fail(reason),
+            _ => self.message = Some(Message::Problem(reason)),
+        }
+    }
+
+    fn is_filtering(&self) -> bool {
+        self.tab == Tab::Nest && self.pages.is_empty() && self.nest.is_typing()
     }
 
     fn press_on_screen(&mut self, key: &KeyEvent) -> Vec<Effect> {
@@ -304,6 +325,7 @@ impl App {
             (Tab::Branches, _) => return self.branches.press(key),
             (Tab::Problems, _) => return self.problems.press(key),
             (Tab::Impact, _) => return self.impact.press(key),
+            (Tab::Nest, _) => return self.nest.press(key),
         }
         Vec::new()
     }
@@ -316,6 +338,9 @@ impl App {
         effects.extend(self.refresh());
         if tab == Tab::Problems {
             effects.extend(self.problems.open());
+        }
+        if tab == Tab::Nest {
+            effects.extend(self.nest.update());
         }
         effects
     }
@@ -362,6 +387,7 @@ impl App {
                 self.wait_for_project();
                 // Files can change while nobody watches.
                 self.impact.expire();
+                self.nest.expire();
             }
             ClientEvent::Message(ServerMessage::Index { state }) => {
                 let is_ready = matches!(state, IndexState::Ready { .. });
@@ -373,12 +399,20 @@ impl App {
                 if is_ready && self.head.is_some() {
                     effects.extend(self.impact.update());
                 }
+                if is_ready && self.tab == Tab::Nest {
+                    effects.extend(self.nest.update());
+                }
                 return effects;
             }
             ClientEvent::Message(ServerMessage::WorkspaceChanged) => {
                 self.problems.expire();
                 self.impact.expire();
-                return self.refresh();
+                self.nest.expire();
+                let mut effects = self.refresh();
+                if self.tab == Tab::Nest {
+                    effects.extend(self.nest.update());
+                }
+                return effects;
             }
             ClientEvent::Message(ServerMessage::Response { id, response }) => {
                 if let Some(topic) = self.questions.settle(id, &response) {
@@ -395,6 +429,7 @@ impl App {
         self.questions.set_ready(false);
         self.problems.restart();
         self.impact.restart();
+        self.nest.restart();
         if let Some(Dialog::Commit { check, .. }) = &mut self.dialog {
             *check = Check::default();
         }

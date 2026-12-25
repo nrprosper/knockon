@@ -1,5 +1,3 @@
-use std::mem;
-
 use knockon_git::{Branch, Change};
 use knockon_protocol::{ImpactPage, NewProblem, Query};
 use ratatui::Frame;
@@ -11,7 +9,7 @@ use ratatui::widgets::{Clear, Paragraph};
 use crate::effect::Effect;
 use crate::help::{EVERYWHERE, Keys};
 use crate::questions::Topic;
-use crate::screens::letter;
+use crate::screens::{Findings, letter};
 use crate::text::{count, printable};
 use crate::theme::Theme;
 use crate::widgets::{Input, fill, row};
@@ -48,64 +46,65 @@ pub enum Dialog {
 pub enum Check {
     #[default]
     Asking,
-    /// Holds the first places that would break, and how many there are.
-    Found {
-        first: Vec<String>,
-        breaks: usize,
-        is_complete: bool,
-    },
+    Found(Box<Findings>),
     Failed,
 }
 
 impl Check {
     pub fn add(&mut self, page: ImpactPage) {
-        let (mut first, mut breaks) = match mem::take(self) {
-            Self::Found { first, breaks, .. } => (first, breaks),
-            Self::Asking | Self::Failed => (Vec::new(), 0),
-        };
-        for NewProblem { problem, .. } in page.problems {
-            breaks += 1;
-            if first.len() < PLACES_SHOWN {
-                let name = problem.start.file.file_name().unwrap_or_default();
-                let message = problem.message.lines().next().unwrap_or_default();
-                let place = format!("{}:{}", name.to_string_lossy(), problem.start.line);
-                first.push(printable(format!("{place}  {message}").as_bytes()));
-            }
+        if !matches!(self, Self::Found(_)) {
+            *self = Self::Found(Box::default());
         }
-        *self = Self::Found {
-            first,
-            breaks,
-            is_complete: page.last,
-        };
+        if let Self::Found(findings) = self {
+            findings.add(page);
+        }
     }
 
     fn lines(&self, width: u16, theme: &Theme) -> Vec<Line<'static>> {
         let one = |text: &str, style| vec![Line::styled(text.to_owned(), style)];
-        match self {
-            Self::Found {
-                first,
-                breaks: breaks @ 1..,
-                ..
-            } => {
-                let title = count(*breaks, "new error");
-                let mut lines = one(&title, theme.bad);
-                lines.extend(first.iter().map(|place| {
-                    let place = Span::styled(place.clone(), theme.muted);
-                    row(vec![place], Vec::new(), width)
-                }));
-                if *breaks > first.len() {
-                    let rest = format!("and {} more, press 5 to see them", breaks - first.len());
-                    lines.push(Line::styled(rest, theme.muted));
-                }
-                lines
+        let findings = match self {
+            Self::Found(findings) if findings.breaks() > 0 => findings,
+            Self::Found(findings) if findings.is_complete => {
+                return one("Breaks nothing", theme.good);
             }
-            Self::Found {
-                is_complete: true, ..
-            } => one("Breaks nothing", theme.good),
-            Self::Asking | Self::Found { .. } => one("Checking what this breaks", theme.muted),
-            Self::Failed => one("Not checked for what it breaks", theme.muted),
+            Self::Asking | Self::Found(_) => return one("Checking what this breaks", theme.muted),
+            Self::Failed => return one("Not checked for what it breaks", theme.muted),
+        };
+        let mut lines = one(&findings.broken().join(", "), theme.bad);
+        lines.extend(broken_places(findings).take(PLACES_SHOWN).map(|place| {
+            let place = Span::styled(printable(place.as_bytes()), theme.muted);
+            row(vec![place], Vec::new(), width)
+        }));
+        let rest = findings.breaks().saturating_sub(PLACES_SHOWN);
+        if rest > 0 {
+            let rest = format!("and {rest} more, press 5 to see them");
+            lines.push(Line::styled(rest, theme.muted));
         }
+        lines
     }
+}
+
+fn broken_places(findings: &Findings) -> impl Iterator<Item = String> {
+    let problems = findings.problems.iter().map(|NewProblem { problem, .. }| {
+        let name = problem.start.file.file_name().unwrap_or_default();
+        let message = problem.message.lines().next().unwrap_or_default();
+        format!(
+            "{}:{}  {message}",
+            name.to_string_lossy(),
+            problem.start.line
+        )
+    });
+    let missing = findings.missing.iter();
+    let missing = missing.map(|missing| format!("{} needs {}", missing.class, missing.needs));
+    let lost = findings.lost_routes.iter().map(|lost| {
+        let route = format!("{} {}", lost.method, lost.path);
+        match lost.guards.as_slice() {
+            [] => format!("{route} is gone"),
+            guards => format!("{route} loses {}", guards.join(", ")),
+        }
+    });
+    // Few and serious, so errors don't push them out of sight.
+    missing.chain(lost).chain(problems)
 }
 
 /// What a key press did to a dialog.

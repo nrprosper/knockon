@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use knockon_protocol::{Confirmation, Location, Problem};
 use serde_json::{Value, json};
@@ -9,7 +10,7 @@ use super::versions::project_of;
 use super::{answers, declarations, description, problems, symbols, uri};
 use crate::{
     Cancel, ChangeKind, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems,
-    Position, Version,
+    Origin, Position, Syntax, Version,
 };
 
 impl CodeEngine for NativeEngine {
@@ -106,6 +107,24 @@ impl CodeEngine for NativeEngine {
         self.find_usages(version, places, among, cancel)
     }
 
+    fn syntax(
+        &self,
+        version: &Version,
+        files: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Option<Arc<Syntax>>>, EngineError> {
+        self.read_syntax(version, files, cancel)
+    }
+
+    fn origins(
+        &self,
+        version: &Version,
+        names: &[(PathBuf, Vec<u32>)],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Option<Origin>>>, EngineError> {
+        self.find_origins(version, names, cancel)
+    }
+
     fn sees(&self, from: &Path, file: &Path, cancel: &Cancel) -> Result<bool, EngineError> {
         let projects = self.by_config(&[from.to_owned()]);
         let Some(config) = projects.keys().next() else {
@@ -176,7 +195,9 @@ impl CodeEngine for NativeEngine {
             &json!({ "changes": messages }),
         )?;
         self.update_shortened(changes)?;
-        self.wait_for_server()
+        self.wait_for_server()?;
+        self.forget_members(changes);
+        Ok(())
     }
 }
 

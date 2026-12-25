@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ImpactPage, ImpactScope, ProtocolVersion};
+use crate::{ImpactPage, ImpactScope, NestPage, ProtocolVersion};
 
 pub type RequestId = u64;
 
@@ -85,6 +85,8 @@ pub enum Query {
     Impact {
         scope: ImpactScope,
     },
+    /// The modules, providers and routes of a NestJS project. Since version 1.4.
+    Nest,
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -166,7 +168,8 @@ pub enum Response {
         /// Nothing until the user has been asked.
         is_allowed: Option<bool>,
     },
-    Impact(ImpactPage),
+    Impact(Box<ImpactPage>),
+    Nest(NestPage),
     Failed(Failure),
 }
 

@@ -5,11 +5,13 @@ mod engine;
 mod error;
 pub mod native;
 mod skipped;
+mod syntax;
 
 pub use cancel::Cancel;
 pub use engine::{
-    ChangeKind, CodeEngine, Declaration, FileChange, FoundSymbols, OnProblems, OnProgress,
+    ChangeKind, CodeEngine, Declaration, FileChange, FoundSymbols, OnProblems, OnProgress, Origin,
     Position, Role, Version,
 };
 pub use error::EngineError;
 pub use skipped::is_skipped;
+pub use syntax::{Kind, Node, RawNode, Syntax};

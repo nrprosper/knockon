@@ -92,17 +92,18 @@ The same repository, with 119 symbols picked in the same way. Each one is search
 
 The same repository. The benchmark edits one symbol at a time, asks what that breaks, and puts the file back. Each group has three symbols, so these numbers show the size of the wait, not a precise p95. Impact has no target yet.
 
-| Edit | Changed symbols on screen | Everything, p50 | Everything, worst |
-|---|---|---|---|
-| Inside a function | 0.15 s | 1.4 s | 1.6 s |
-| New parameter or member, rare symbols | 0.21 s | 1.5 s | 2.1 s |
-| New parameter or member, common symbols | 0.15 s | 0.7 s | 18.7 s |
-| New parameter or member, very common names | 0.15 s | 0.7 s | 0.7 s |
+| Edit | Changed symbols on screen | Last error, p50 | Everything, p50 | Everything, worst |
+|---|---|---|---|---|
+| Inside a function | 0.16 s | none | 2.5 s | 2.9 s |
+| New parameter or member, rare symbols | 0.16 s | 0.7 s | 3.3 s | 3.7 s |
+| New parameter or member, common symbols | 0.16 s | 1.9 s | 2.3 s | 21.1 s |
+| New parameter or member, very common names | 0.15 s | 0.3 s | 2.4 s | 3.1 s |
 
-- **The first one after indexing** can take about a second longer, because the engine is still warming up.
-- **The 18.7 s case** is a component used in 64 places. Its 64 errors were all on screen after 3.1 s. The rest of the time goes into following callers of callers to the tests.
-- **Usages stay fast** while a wide edit is followed: p95 84 ms and worst 114 ms over 40 questions, with a limit of 200 ms.
-- **Memory** settles at 3.9 GB, against about 3 GB without impact.
+- **NestJS made this slower.** Before it, everything took 0.7 to 1.5 s at p50 and 19.5 s at worst. The app is now read as well, to find routes and missing providers. Direct errors still come first, so they show as early as before.
+- **The first one after indexing** takes about two seconds longer, because the engine is still warming up.
+- **The slowest case** is a component used in 64 places. Its 64 errors were all on screen after 3.1 s. The rest of the time goes into following callers of callers to the tests.
+- **Usages stay fast** while a wide edit is followed: p95 111 ms and worst 119 ms over 40 questions, with a limit of 200 ms.
+- **Memory** settles at 4.4 GB, against about 3 GB without impact.
 
 Three edits were also compared with a check of the whole repository before and after:
 
@@ -113,6 +114,20 @@ Three edits were also compared with a check of the whole repository before and a
 | A member of a widely used base class renamed | 945 | 922 | 0 |
 
 The last one is the widest edit that was tried, with 1,070 usages. Its first errors appear after 5 s, and the whole answer takes 34 s. It reaches the limit of 600 questions, so 23 errors are missed, and the answer is marked as partial.
+
+## Reading a NestJS app
+
+The same repository, which holds 83 modules, 1,196 providers and 578 routes. This is what the NestJS screen waits for. It has no target yet.
+
+| Measure | Runs | p50 | Worst |
+|---|---|---|---|
+| First read after indexing | 1 | 3.5 s | 3.5 s |
+| Read again, nothing changed | 10 | 1.6 s | 2.2 s |
+| Read after an edit to a module or controller | 10 | 1.8 s | 2.5 s |
+
+- **On screen** the old answer stays until the new one is complete.
+- **Most of the time** goes into asking the engine what names stand for. Everything else takes about 0.15 s.
+- **Memory** settles at 4.6 GB, which is above the suggested 4 GB.
 
 ## Engines
 
@@ -137,6 +152,13 @@ Each was broken on purpose:
 | Edits inside a body that check every user | Two impact tests fail |
 | Types compared by name only | An impact test fails |
 | Window that ignores edits | Tests fail, one of them in a real terminal |
+| Unsure counted as missing | A NestJS test fails |
+| Lost guards ignored | A NestJS test fails |
+| Syntax remembered although the text changed | Six tests fail |
+| Files that come later left out of their project | An engine test fails. It was written because the first try went unnoticed |
+| Guards that lead to no route | An impact test fails |
+| Every request in a test counted for every route | Two impact tests fail |
+| NestJS screen that ignores edits | Two tests fail |
 | Impact benchmark that leaves its edit behind | `check-promises.sh` fails |
 | Engine that opens a network socket | `check-promises.sh` fails |
 | Engine that edits a project file | `check-promises.sh` fails |
@@ -151,5 +173,6 @@ target/release/knockon-bench git <git root>
 target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>
 target/release/knockon-bench impact <git root>     # only on a project without changes
+target/release/knockon-bench nest <git root>       # the same
 target/release/knockon-bench problems <git root>
 ```
