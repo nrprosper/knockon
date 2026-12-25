@@ -1,14 +1,15 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::{
-    Diff, DiffChangeIndicator, DiffDecoration, DiffHunkSeparator, DiffLineRange, DiffSide,
+    Diff, DiffChangeIndicator, DiffDecoration, DiffFile, DiffHunkSeparator, DiffLineRange,
+    DiffSide, DiffState,
 };
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div,
+    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, div,
 };
 
 use super::Desk;
@@ -18,15 +19,25 @@ use super::side::{Side, Source, Whose};
 impl Desk {
     pub(super) fn changes(&self, cx: &mut Context<Self>) -> AnyElement {
         let side = self.side();
-        let content = match &side.source {
-            Some(source) => self.source(source, cx),
-            None if side.patch.files.is_empty() => self.no_changes(cx),
-            None => edits(side, cx),
+        let content = match (&side.edit, &side.source) {
+            (Some(edit), _) => self.editing(edit, cx),
+            (None, Some(source)) => self.source(source, cx),
+            (None, None) if side.patch.files.is_empty() => self.no_changes(cx),
+            (None, None) => self.edits(side, cx),
         };
+        let trouble = self.trouble.as_ref().map(|reason| {
+            div()
+                .flex_none()
+                .px_3()
+                .py_2()
+                .text_color(cx.theme().danger)
+                .child(reason.clone())
+        });
         v_flex()
             .size_full()
             .min_w_0()
             .child(self.tabs(cx))
+            .children(trouble)
             .child(div().flex_1().min_h_0().child(content))
             .into_any_element()
     }
@@ -225,14 +236,25 @@ impl Desk {
                     )
                     .child(
                         div()
+                            .flex_1()
                             .min_w_0()
                             .truncate()
                             .text_color(cx.theme().muted_foreground)
                             .child(SharedString::from(row.text.clone())),
+                    )
+                    .child(
+                        Button::new("edit-source")
+                            .xsmall()
+                            .ghost()
+                            .icon(icon("pencil"))
+                            .tooltip("Edit  F4")
+                            .on_click(cx.listener(|desk, _, window, cx| {
+                                desk.edit_shown(window, cx);
+                            })),
                     ),
             )
             .child(
-                Diff::new(&source.diff)
+                self.editable(&source.diff, cx)
                     .decorations([mark])
                     .border_0()
                     .flex_1()
@@ -248,29 +270,54 @@ impl Desk {
         }
         cx.notify();
     }
+
+    fn edits(&self, side: &Side, cx: &mut Context<Self>) -> AnyElement {
+        let (rows, annotations) = side.annotations();
+        let ids: Vec<_> = annotations
+            .iter()
+            .map(|broken| broken.id().clone())
+            .collect();
+        let desk = cx.weak_entity();
+        self.editable(&side.diff, cx)
+            .hunk_separator(DiffHunkSeparator::LineInfo)
+            .change_indicator(DiffChangeIndicator::Bars)
+            .annotations(annotations)
+            .render_annotation(move |annotation, _, cx| {
+                let index = ids.iter().position(|id| id == annotation.id());
+                let row = index.and_then(|index| rows.get(index));
+                div()
+                    .px_3()
+                    .py_1()
+                    .text_sm()
+                    .text_color(cx.theme().danger)
+                    .children(row.map(|row| SharedString::from(row.text.clone())))
+            })
+            .render_header_suffix(move |file, _, _| div().children(file_buttons(&desk, file)))
+            .border_0()
+            .size_full()
+            .into_any_element()
+    }
+
+    /// Code that opens for editing where it is clicked twice.
+    fn editable(&self, code: &Entity<DiffState>, cx: &mut Context<Self>) -> Diff {
+        let desk = cx.weak_entity();
+        Diff::new(code).on_line_click(move |place, event, window, cx| {
+            if event.click_count() != 2 {
+                return;
+            }
+            let (file, line) = (place.path().clone(), place.line());
+            let _ = desk.update(cx, |desk, cx| desk.edit(&file, line, window, cx));
+        })
+    }
 }
 
-fn edits(side: &Side, _: &mut Context<Desk>) -> AnyElement {
-    let (rows, annotations) = side.annotations();
-    let ids: Vec<_> = annotations
-        .iter()
-        .map(|broken| broken.id().clone())
-        .collect();
-    Diff::new(&side.diff)
-        .hunk_separator(DiffHunkSeparator::LineInfo)
-        .change_indicator(DiffChangeIndicator::Bars)
-        .annotations(annotations)
-        .render_annotation(move |annotation, _, cx| {
-            let index = ids.iter().position(|id| id == annotation.id());
-            let row = index.and_then(|index| rows.get(index));
-            div()
-                .px_3()
-                .py_1()
-                .text_sm()
-                .text_color(cx.theme().danger)
-                .children(row.map(|row| SharedString::from(row.text.clone())))
-        })
-        .border_0()
-        .size_full()
-        .into_any_element()
+fn file_buttons(desk: &WeakEntity<Desk>, file: &DiffFile) -> Option<impl IntoElement + use<>> {
+    let path = file.modified_path().filter(|_| !file.is_binary())?.clone();
+    let desk = desk.clone();
+    let id = SharedString::from(format!("edit {path}"));
+    let edit = Button::new(id).xsmall().ghost().icon(icon("pencil"));
+    let edit = edit.tooltip("Edit  F4").on_click(move |_, window, cx| {
+        let _ = desk.update(cx, |desk, cx| desk.edit(&path, 1, window, cx));
+    });
+    Some(edit)
 }

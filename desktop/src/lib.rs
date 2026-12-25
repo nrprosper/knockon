@@ -5,6 +5,7 @@ pub mod findings;
 #[cfg(feature = "measure")]
 mod measure;
 pub mod project;
+pub mod text_file;
 pub mod theme;
 pub mod watch;
 pub mod window;

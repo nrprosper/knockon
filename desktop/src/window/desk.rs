@@ -2,8 +2,8 @@ use std::io;
 
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::{
-    AnyView, AppContext as _, Context, Entity, FocusHandle, Subscription, Task as Background,
-    Window,
+    AnyView, AnyWindowHandle, AppContext as _, Context, Entity, FocusHandle, Subscription,
+    Task as Background, Window,
 };
 use knockon_git::{Copy, Repository};
 
@@ -30,6 +30,9 @@ pub struct Desk {
     pub(super) composer: Entity<TextareaState>,
     /// A patch is on its way into the project or out of it.
     pub(super) is_writing: bool,
+    /// Why a file could not be opened.
+    pub(super) trouble: Option<String>,
+    pub(super) window: AnyWindowHandle,
     /// Panels at the side that are closed.
     hidden: Vec<Tool>,
     /// Groups of findings that are folded, by their titles.
@@ -67,6 +70,11 @@ impl Desk {
             }
         });
         composer.update(cx, |composer, cx| composer.focus(window, cx));
+        let desk = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            let unsaved = desk.update(cx, |desk, cx| desk.show_unsaved(window, cx));
+            !unsaved.unwrap_or(false)
+        });
         let repository = Repository::new(project.root.clone());
         let engines = Engines {
             knockon: project.programs.knockon.clone(),
@@ -89,7 +97,13 @@ impl Desk {
         Self {
             project,
             branch: String::new(),
-            yours: Side::new(Whose::Yours, folder, engines.clone(), cx),
+            yours: Side::new(
+                Whose::Yours,
+                folder,
+                engines.clone(),
+                window.window_handle(),
+                cx,
+            ),
             engines,
             tasks: vec![Task::new(0, Modes::default(), cx)],
             current: 0,
@@ -97,6 +111,8 @@ impl Desk {
             shown: Whose::Yours,
             composer,
             is_writing: false,
+            trouble: None,
+            window: window.window_handle(),
             hidden: Vec::new(),
             folded: Vec::new(),
             focus: cx.focus_handle(),
@@ -228,8 +244,8 @@ impl Desk {
         if let Some(work) = task.work {
             // Its views are still being drawn from until this is over.
             cx.defer(move |cx| {
-                cx.background_spawn(async move { work.throw_away()() })
-                    .detach()
+                let delete = work.throw_away();
+                cx.background_spawn(async move { delete() }).detach();
             });
         }
         cx.notify();

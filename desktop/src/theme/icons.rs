@@ -5,7 +5,15 @@ use gpui_kit::{AssetSource, Result, SharedString};
 
 icon_assets!(
     Extra,
-    [FileDiff, FlaskConical, GitBranch, MessageSquare, Route]
+    [
+        ExternalLink,
+        FileDiff,
+        FlaskConical,
+        GitBranch,
+        MessageSquare,
+        Pencil,
+        Route
+    ]
 );
 
 /// The toolkit's own pictures and the few that only knockon shows.

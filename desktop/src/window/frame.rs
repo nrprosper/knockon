@@ -18,8 +18,8 @@ use gpui_kit::{
 use super::pane::reused;
 use super::side::{Progress, Whose};
 use super::{
-    Desk, NewTask, NextMode, NextTask, PreviousTask, Quit, ShowAgent, ShowYours, StopAgent,
-    ToggleClaude, ToggleFindings,
+    Desk, EditFile, NewTask, NextMode, NextTask, OpenOutside, PreviousTask, Quit, ShowAgent,
+    ShowYours, StopAgent, ToggleClaude, ToggleFindings,
 };
 
 /// A panel at the side that an icon opens and closes.
@@ -166,9 +166,11 @@ impl Desk {
 
     fn status(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let side = self.side();
-        let place = match &side.source {
-            Some(source) => iter::once(self.project.name())
-                .chain(source.row.file.split('/').map(str::to_owned))
+        let edited = side.edit.as_ref().map(|edit| &edit.file);
+        let file = edited.or(side.source.as_ref().map(|source| &source.row.file));
+        let place = match file {
+            Some(file) => iter::once(self.project.name())
+                .chain(file.split('/').map(str::to_owned))
                 .collect::<Vec<_>>()
                 .join("  ›  "),
             None => in_home(&self.project.root.to_string_lossy()),
@@ -237,7 +239,13 @@ impl Render for Desk {
             .bg(cx.theme().title_bar)
             .text_color(cx.theme().foreground)
             .text_sm()
-            .on_action(|_: &Quit, _, cx| cx.quit())
+            .on_action(cx.listener(|desk, _: &Quit, window, cx| {
+                if !desk.show_unsaved(window, cx) {
+                    cx.quit();
+                }
+            }))
+            .on_action(cx.listener(|desk, _: &EditFile, window, cx| desk.edit_shown(window, cx)))
+            .on_action(cx.listener(|desk, _: &OpenOutside, _, cx| desk.open_outside(cx)))
             .on_action(cx.listener(|desk, _: &StopAgent, _, cx| desk.stop(cx)))
             .on_action(cx.listener(|desk, _: &NextMode, _, cx| desk.switch_to_next(cx)))
             .on_action(
