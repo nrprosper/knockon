@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::{Value, json};
 
 use super::config::{ConfigChain, Files, project_typescript};
+use super::kept::Kept;
 use super::ownership;
 use super::projects::find_configs;
 use super::rpc::Rpc;
@@ -19,7 +20,7 @@ use crate::{Cancel, ChangeKind, EngineError, FileChange, OnProgress};
 pub struct NativeEngine {
     process: Mutex<Child>,
     pub(super) server: Rpc,
-    pub(super) api: Rpc,
+    pub(super) api: Arc<Rpc>,
     root: PathBuf,
     configs: Mutex<Vec<PathBuf>>,
     adjusted: Mutex<HashMap<PathBuf, Adjusted>>,
@@ -28,6 +29,7 @@ pub struct NativeEngine {
     pub(super) files: u32,
     pub(super) scratch: Scratch,
     pub(super) trees: Trees,
+    pub(super) kept: Kept,
 }
 
 #[derive(Default)]
@@ -63,7 +65,7 @@ impl NativeEngine {
         let mut engine = Self {
             process: Mutex::new(process),
             server,
-            api,
+            api: Arc::new(api),
             root: root.to_owned(),
             configs: Mutex::default(),
             adjusted: Mutex::default(),
@@ -72,6 +74,7 @@ impl NativeEngine {
             files: 0,
             scratch: Scratch::default(),
             trees: Trees::default(),
+            kept: Kept::default(),
         };
         engine.scratch.prepare(&engine.server)?;
         engine.files = engine.load_projects(on_progress)?;
