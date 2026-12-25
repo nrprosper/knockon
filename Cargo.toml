@@ -16,6 +16,7 @@ knockon-daemon = { path = "crates/daemon" }
 knockon-engine = { path = "crates/engine" }
 knockon-git = { path = "crates/git" }
 knockon-impact = { path = "crates/impact" }
+knockon-nest = { path = "crates/nest" }
 knockon-protocol = { path = "crates/protocol" }
 knockon-tui = { path = "crates/tui" }
 

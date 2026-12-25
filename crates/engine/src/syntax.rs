@@ -178,6 +178,15 @@ impl<'a> Node<'a> {
         lists.last().into_iter().flat_map(Self::parts).collect()
     }
 
+    /// The part that follows a mark such as `=` or `=>`.
+    pub fn after(self, mark: &str) -> Option<Self> {
+        let mark: Vec<_> = mark.encode_utf16().collect();
+        self.parts().find(|part| {
+            let before = self.syntax.units.get(..part.raw().start as usize);
+            before.is_some_and(|before| before.ends_with(&mark))
+        })
+    }
+
     /// The node with the name of what this one declares.
     pub fn name(self) -> Option<Self> {
         self.parts().find(|part| {

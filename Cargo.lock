@@ -653,6 +653,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "knockon-nest"
+version = "0.1.0"
+dependencies = [
+ "knockon-engine",
+ "knockon-git",
+ "knockon-protocol",
+ "serde_json",
+]
+
+[[package]]
 name = "knockon-protocol"
 version = "0.1.0"
 dependencies = [

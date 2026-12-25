@@ -162,7 +162,8 @@
       "tests": [
         "OrdersService › charges the email of the user",
         "UsersService › finds a created user"
-      ]
+      ],
+      "routes": ["GET /users/:id", "POST /orders"]
     },
     {
       "name": "charge needs a currency",
@@ -178,7 +179,8 @@
       ],
       "tests": [
         "OrdersService › charges the email of the user"
-      ]
+      ],
+      "routes": ["POST /orders"]
     },
     {
       "name": "User.email becomes address",
@@ -204,7 +206,8 @@
       "tests": [
         "OrdersService › charges the email of the user",
         "UsersService › finds a created user"
-      ]
+      ],
+      "routes": ["GET /users/:id", "POST /orders", "POST /users"]
     },
     {
       "name": "money is written the other way round",
@@ -223,7 +226,8 @@
       "tests": [
         "OrdersService › charges the email of the user",
         "formatMoney › groups thousands"
-      ]
+      ],
+      "routes": ["POST /orders"]
     }
   ],
   "routes": [
@@ -237,5 +241,40 @@
     { "module": "OrdersModule", "token": "OrdersService", "implementation": "OrdersService", "exported": false },
     { "module": "OrdersModule", "token": "PAYMENT_GATEWAY", "implementation": "CardGateway", "exported": false },
     { "module": "OrdersModule", "token": "ORDER_LIMIT", "implementation": "useFactory", "exported": false }
+  ],
+  "modules": [
+    { "name": "AppModule", "imports": ["UsersModule", "OrdersModule"], "controllers": [], "exports": [] },
+    { "name": "UsersModule", "imports": [], "controllers": ["UsersController"], "exports": ["UsersService"] },
+    { "name": "OrdersModule", "imports": ["UsersModule"], "controllers": ["OrdersController"], "exports": [] }
+  ],
+  "injections": [
+    { "class": "UsersController", "needs": "UsersService", "from": "UsersModule" },
+    { "class": "OrdersController", "needs": "OrdersService", "from": "OrdersModule" },
+    { "class": "OrdersService", "needs": "UsersService", "from": "UsersModule" },
+    { "class": "OrdersService", "needs": "PAYMENT_GATEWAY", "from": "OrdersModule" },
+    { "class": "OrdersService", "needs": "ORDER_LIMIT", "from": "OrdersModule" }
+  ],
+  "startupBreaks": [
+    {
+      "name": "UsersModule keeps its service to itself",
+      "file": "src/modules/users/usersModule.ts",
+      "replace": "  exports: [UsersService],\n",
+      "with": "",
+      "missing": ["src/modules/orders/services/orders.ts:12 OrdersService needs UsersService in OrdersModule"]
+    },
+    {
+      "name": "nobody provides the gateway",
+      "file": "src/modules/orders/ordersModule.ts",
+      "replace": "    { provide: PAYMENT_GATEWAY, useClass: CardGateway },\n",
+      "with": "",
+      "missing": ["src/modules/orders/services/orders.ts:13 OrdersService needs PAYMENT_GATEWAY in OrdersModule"]
+    },
+    {
+      "name": "OrdersModule forgets UsersModule",
+      "file": "src/modules/orders/ordersModule.ts",
+      "replace": "  imports: [UsersModule],\n",
+      "with": "",
+      "missing": ["src/modules/orders/services/orders.ts:12 OrdersService needs UsersService in OrdersModule"]
+    }
   ]
 }
