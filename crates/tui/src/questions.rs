@@ -13,6 +13,9 @@ pub enum Topic {
     Problems,
     Confirm,
     Trust,
+    Impact,
+    /// What the commit that is being written would break.
+    Commit,
 }
 
 /// The questions that the daemon hasn't answered yet.
@@ -53,6 +56,7 @@ impl Questions {
         let is_last = match response {
             Response::Usages(page) => page.last,
             Response::Problems(page) => page.last,
+            Response::Impact(page) => page.last,
             _ => true,
         };
         if is_last {

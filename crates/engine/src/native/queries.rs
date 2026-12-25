@@ -1,13 +1,15 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use knockon_protocol::{Confirmation, Location, OutlineSymbol, Problem};
+use knockon_protocol::{Confirmation, Location, Problem};
 use serde_json::{Value, json};
 
 use super::engine::{NativeEngine, count};
-use super::{answers, description, problems, symbols, uri};
+use super::versions::project_of;
+use super::{answers, declarations, description, problems, symbols, uri};
 use crate::{
-    Cancel, ChangeKind, CodeEngine, EngineError, FileChange, FoundSymbols, OnProblems, Position,
+    Cancel, ChangeKind, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems,
+    Position, Version,
 };
 
 impl CodeEngine for NativeEngine {
@@ -69,11 +71,62 @@ impl CodeEngine for NativeEngine {
         })
     }
 
-    fn outline(&self, file: &Path, cancel: &Cancel) -> Result<Vec<OutlineSymbol>, EngineError> {
+    fn declarations(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Declaration>, EngineError> {
         let found = self
             .server
             .request("textDocument/documentSymbol", &document(file)?, cancel)?;
-        Ok(symbols::outline(file, &found))
+        let text = std::fs::read(file).unwrap_or_default();
+        Ok(declarations::read(&found, &String::from_utf8_lossy(&text)))
+    }
+
+    fn declarations_in(
+        &self,
+        texts: &[(&Path, &str)],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Declaration>>, EngineError> {
+        self.scratch.read(&self.server, texts, cancel)
+    }
+
+    fn problems_in(
+        &self,
+        version: &Version,
+        files: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Problem>, EngineError> {
+        self.check_version(version, files, cancel)
+    }
+
+    fn usages_in(
+        &self,
+        version: &Version,
+        places: &[Position],
+        among: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Location>>, EngineError> {
+        self.find_usages(version, places, among, cancel)
+    }
+
+    fn sees(&self, from: &Path, file: &Path, cancel: &Cancel) -> Result<bool, EngineError> {
+        let projects = self.by_config(&[from.to_owned()]);
+        let Some(config) = projects.keys().next() else {
+            return Ok(false);
+        };
+        self.with_snapshot(config, |snapshot| {
+            let project = project_of(snapshot, config);
+            let mut params = json!({ "snapshot": snapshot["snapshot"], "project": project });
+            params["file"] = json!(file);
+            let found = self.api.request("getSourceFile", &params, cancel)?;
+            Ok(!found.is_null())
+        })
+    }
+
+    fn types_in(
+        &self,
+        version: &Version,
+        places: &[Position],
+        cancel: &Cancel,
+    ) -> Result<Vec<Option<String>>, EngineError> {
+        self.read_types(version, places, cancel)
     }
 
     fn problems(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError> {
@@ -122,27 +175,39 @@ impl CodeEngine for NativeEngine {
             "workspace/didChangeWatchedFiles",
             &json!({ "changes": messages }),
         )?;
-        self.update_shortened(changes)
+        self.update_shortened(changes)?;
+        self.wait_for_server()
     }
 }
 
 impl NativeEngine {
     fn problems_of(&self, config: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError> {
         self.with_snapshot(config, |snapshot| {
-            let project = answers::items(&snapshot["projects"])
-                .find(|project| project["configFileName"].as_str() == config.to_str());
-            let Some(project) = project else {
+            let Some(project) = project_of(snapshot, config) else {
                 return Ok(Vec::new());
             };
-            let params = json!({ "snapshot": snapshot["snapshot"], "project": project["handle"] });
-            let mut problems = Vec::new();
-            for method in ["getSyntacticDiagnostics", "getSemanticDiagnostics"] {
-                let found = self.api.request(method, &params, cancel)?;
-                problems.extend(problems::in_project(&found));
-            }
-            problems.sort_unstable();
-            Ok(problems)
+            let names = json!({ "snapshot": snapshot["snapshot"], "project": project });
+            self.diagnostics(names, None, cancel)
         })
+    }
+
+    /// Asks for the errors of one project in a snapshot, or of only some of its files.
+    pub(super) fn diagnostics(
+        &self,
+        mut params: Value,
+        files: Option<&[PathBuf]>,
+        cancel: &Cancel,
+    ) -> Result<Vec<Problem>, EngineError> {
+        if let Some(files) = files {
+            params["files"] = json!(files);
+        }
+        let mut problems = Vec::new();
+        for method in ["getSyntacticDiagnostics", "getSemanticDiagnostics"] {
+            let found = self.api.request(method, &params, cancel)?;
+            problems.extend(problems::in_project(&found));
+        }
+        problems.sort_unstable();
+        Ok(problems)
     }
 }
 

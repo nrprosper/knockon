@@ -209,6 +209,42 @@ fn finds_a_symbol_its_usages_and_the_error_in_a_change() {
     fs::remove_dir_all(&session.folder).unwrap();
 }
 
+#[test]
+fn shows_what_an_edit_breaks_before_the_commit() {
+    let price = "export function totalPrice(count: number) {\n  return count * 5;\n}\n";
+    let files = [
+        ("tsconfig.json", "{}"),
+        ("price.ts", price),
+        (
+            "shop.ts",
+            "import { totalPrice } from './price';\ntotalPrice(2);\n",
+        ),
+    ];
+    let mut session = Session::open("impact", "none", &files, true);
+    session.wait_for("ready");
+    let project = session.folder.join("project");
+    let commit = "git add --all && git -c user.name=Ada -c user.email=ada@example.com \
+                  -c commit.gpgSign=false commit --quiet --message 'chore: save'";
+    let saved = Command::new("sh")
+        .args(["-c", commit])
+        .current_dir(&project)
+        .status();
+    assert!(saved.unwrap().success());
+    session.press("5");
+    session.wait_for("No code has changed");
+    fs::write(
+        project.join("price.ts"),
+        price.replace("count: number", "count: string"),
+    )
+    .unwrap();
+    session.wait_for("shop.ts:2");
+    session.press("q");
+    assert!(Session::exit(&mut session.child).success());
+
+    session.stop_daemon();
+    fs::remove_dir_all(&session.folder).unwrap();
+}
+
 impl Session {
     fn stop_daemon(&self) {
         let project = self.folder.join("project").canonicalize().unwrap();

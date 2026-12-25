@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use knockon_engine::{Cancel, EngineError};
+use knockon_impact::ImpactError;
 use knockon_protocol::{ErrorKind, Failure, Query, RequestId, Response, ServerMessage};
 
 use crate::answers::answer;
@@ -60,16 +61,23 @@ impl Queries {
     }
 }
 
-fn failure(error: &EngineError) -> Failure {
+fn failure(error: &ImpactError) -> Failure {
     let kind = match error {
+        ImpactError::Git(_) => ErrorKind::InvalidRequest,
+        ImpactError::Engine(error) => kind(error),
+    };
+    Failure {
+        error: kind,
+        message: error.to_string(),
+    }
+}
+
+fn kind(error: &EngineError) -> ErrorKind {
+    match error {
         EngineError::Cancelled => ErrorKind::Cancelled,
         EngineError::NotReady => ErrorKind::NotReady,
         EngineError::NotAllowed => ErrorKind::NotAllowed,
         EngineError::InvalidPosition(_) => ErrorKind::InvalidRequest,
         EngineError::Stopped | EngineError::Io(_) | EngineError::Reported(_) => ErrorKind::Engine,
-    };
-    Failure {
-        error: kind,
-        message: error.to_string(),
     }
 }

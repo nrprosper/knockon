@@ -2,6 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use knockon_engine::{Cancel, CodeEngine, EngineError, Position};
+use knockon_git::Repository;
+use knockon_impact::{ImpactError, analyse};
 use knockon_protocol::{Location, Problem, ProblemsPage, Query, Response, UsagesPage};
 
 use crate::state::Shared;
@@ -14,7 +16,7 @@ pub fn answer(
     query: Query,
     cancel: &Cancel,
     respond: &impl Fn(Response),
-) -> Result<(), EngineError> {
+) -> Result<(), ImpactError> {
     let engine = || shared.engine().ok_or(EngineError::NotReady);
     match query {
         Query::Status => {
@@ -25,7 +27,7 @@ pub fn answer(
         Query::Usages { file, line, column } => {
             let position = Position { file, line, column };
             let locations = engine()?.usages(&position, cancel)?;
-            return send_usages(&locations, cancel, respond);
+            send_usages(&locations, cancel, respond)?;
         }
         Query::Definition { file, line, column } => {
             let locations = engine()?.definition(&Position { file, line, column }, cancel)?;
@@ -52,25 +54,32 @@ pub fn answer(
             respond(Response::Outline { symbols });
         }
         Query::Problems { files } => {
-            return send_problems(&engine()?, &files, cancel, respond);
+            send_problems(&engine()?, &files, cancel, respond)?;
         }
         Query::AllProblems => {
-            return engine()?.all_problems(cancel, &mut |problems, checked, total| {
+            engine()?.all_problems(cancel, &mut |problems, checked, total| {
                 respond(page(problems, checked, total));
-            });
+            })?;
         }
         Query::Confirm { files } => {
             if shared.trust.is_allowed() != Some(true) {
-                return Err(EngineError::NotAllowed);
+                return Err(EngineError::NotAllowed.into());
             }
             respond(Response::Confirmed(engine()?.confirm(&files, cancel)?));
+        }
+        Query::Impact { scope } => {
+            let engine = engine()?;
+            let repository = Repository::new(shared.root.clone());
+            return analyse(engine.as_ref(), &repository, scope, cancel, &|page| {
+                respond(Response::Impact(page));
+            });
         }
         Query::Trust => respond(Response::Trust {
             typescript: engine()?.other_typescript(),
             is_allowed: shared.trust.is_allowed(),
         }),
         Query::SetTrust { is_allowed } => {
-            shared.trust.set(is_allowed)?;
+            shared.trust.set(is_allowed).map_err(EngineError::Io)?;
             respond(Response::Trust {
                 typescript: engine()?.other_typescript(),
                 is_allowed: Some(is_allowed),
@@ -78,7 +87,7 @@ pub fn answer(
         }
         Query::Unknown => {
             let reason = "this daemon is older than the program that asks".to_owned();
-            return Err(EngineError::Reported(reason));
+            return Err(EngineError::Reported(reason).into());
         }
     }
     Ok(())

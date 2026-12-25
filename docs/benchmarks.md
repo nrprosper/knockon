@@ -18,6 +18,15 @@ A real terminal session against the real binary, 40 starts and 200 key presses e
 
 The first frame is sensitive to other disk work. In the run above, one start of 40 took 55 ms. In an earlier run beside other programs, one took 280 ms.
 
+**Slow disk or slow knockon?** Before each uncached start, the benchmark also times a plain read of the program. That number has no limit. It only shows how fast the disk was at that moment.
+
+| p95 | First frame, not in the file cache | Disk alone | Result |
+|---|---|---|---|
+| Quiet laptop | 13.9 ms | 8.1 ms | pass |
+| Another program writing to the disk | 323.7 ms | 296.9 ms | miss |
+
+A miss stays a miss, also when the disk is the reason.
+
 ## Git
 
 The large project is made up: 10,000 commits, and one file with 10,000 lines of which nine in ten changed. Each screen gets 150 key presses.
@@ -79,6 +88,32 @@ The same repository, with 119 symbols picked in the same way. Each one is search
 - **Checking everything** raises memory from 2.9 to 5.4 GB, so it only runs on request. Most of the errors are missing modules, because the repository's own packages were not built.
 - **The project's own TypeScript** starts from nothing each time, so a large project can take much longer than this one.
 
+## Impact on a large monorepo
+
+The same repository. The benchmark edits one symbol at a time, asks what that breaks, and puts the file back. Each group has three symbols, so these numbers show the size of the wait, not a precise p95. Impact has no target yet.
+
+| Edit | Changed symbols on screen | Everything, p50 | Everything, worst |
+|---|---|---|---|
+| Inside a function | 0.15 s | 1.4 s | 1.6 s |
+| New parameter or member, rare symbols | 0.21 s | 1.5 s | 2.1 s |
+| New parameter or member, common symbols | 0.15 s | 0.7 s | 18.7 s |
+| New parameter or member, very common names | 0.15 s | 0.7 s | 0.7 s |
+
+- **The first one after indexing** can take about a second longer, because the engine is still warming up.
+- **The 18.7 s case** is a component used in 64 places. Its 64 errors were all on screen after 3.1 s. The rest of the time goes into following callers of callers to the tests.
+- **Usages stay fast** while a wide edit is followed: p95 84 ms and worst 114 ms over 40 questions, with a limit of 200 ms.
+- **Memory** settles at 3.9 GB, against about 3 GB without impact.
+
+Three edits were also compared with a check of the whole repository before and after:
+
+| Edit | New errors | Found | Wrong |
+|---|---|---|---|
+| Another return type | 0 | 0 | 0 |
+| A member of an entity renamed | 2 | 2 | 0 |
+| A member of a widely used base class renamed | 945 | 922 | 0 |
+
+The last one is the widest edit that was tried, with 1,070 usages. Its first errors appear after 5 s, and the whole answer takes 34 s. It reaches the limit of 600 questions, so 23 errors are missed, and the answer is marked as partial.
+
 ## Engines
 
 See the comparison in [decisions.md](decisions.md).
@@ -97,6 +132,12 @@ Each was broken on purpose:
 | Confirmation that may write files | An engine test and `check-promises.sh` fail |
 | Older daemon left running after an update | A daemon test fails |
 | Terminal closed under a running knockon | The old build kept running at 100% CPU, and the test fails |
+| Old errors counted as new | An impact test fails |
+| Users of a change not checked | At least five impact tests fail |
+| Edits inside a body that check every user | Two impact tests fail |
+| Types compared by name only | An impact test fails |
+| Window that ignores edits | Tests fail, one of them in a real terminal |
+| Impact benchmark that leaves its edit behind | `check-promises.sh` fails |
 | Engine that opens a network socket | `check-promises.sh` fails |
 | Engine that edits a project file | `check-promises.sh` fails |
 | Version that indexed only part of a monorepo | Fails: "had 1 usages, then 5" |
@@ -109,5 +150,6 @@ target/release/knockon-bench ui target/nest-sample
 target/release/knockon-bench git <git root>
 target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>
+target/release/knockon-bench impact <git root>     # only on a project without changes
 target/release/knockon-bench problems <git root>
 ```

@@ -9,6 +9,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 | `crates/protocol` | Messages, version, framing, socket location. No I/O |
 | `crates/engine` | The `CodeEngine` trait and the native TypeScript 7 adapter |
 | `crates/git` | Reads and changes Git through the `git` program. No other crate runs it |
+| `crates/impact` | Follows edits to usages, tests and new type errors. Uses `engine` and `git` |
 | `crates/daemon` | Socket server, sessions, lifecycle, file watching |
 | `crates/client` | Connects to the daemon and starts it. Shared by every front end |
 | `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, `code/` for reading source, and `tests/` that drive it against real repositories |
@@ -37,6 +38,7 @@ target/release/knockon-bench ui target/nest-sample
 target/release/knockon-bench git target/nest-sample   # large diff, long history
 target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>          # search, definitions, errors in one file
+target/release/knockon-bench impact <git root>        # edits files and puts them back. Refuses a project with changes
 target/release/knockon-bench problems <git root>      # checks everything, slow on a large repo
 scripts/check-promises.sh                     # no network, no changed files
 pnpm --dir tools/engine-compare fixture       # both engines against the labels

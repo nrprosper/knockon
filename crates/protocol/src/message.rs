@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ProtocolVersion;
+use crate::{ImpactPage, ImpactScope, ProtocolVersion};
 
 pub type RequestId = u64;
 
@@ -80,6 +80,10 @@ pub enum Query {
     Trust,
     SetTrust {
         is_allowed: bool,
+    },
+    /// What the edited symbols reach, and what they break. Since version 1.3.
+    Impact {
+        scope: ImpactScope,
     },
     #[serde(other, skip_serializing)]
     Unknown,
@@ -162,6 +166,7 @@ pub enum Response {
         /// Nothing until the user has been asked.
         is_allowed: Option<bool>,
     },
+    Impact(ImpactPage),
     Failed(Failure),
 }
 

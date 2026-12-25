@@ -12,7 +12,7 @@ The interface holds no code intelligence. It asks Git directly, so Git keeps wor
 
 ## Crates
 
-`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them, and `daemon` and `tui` use it. Only the `knockon` binary knows them all. A test enforces this.
+`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them. `impact` joins `engine` and `git` for the daemon, and `tui` uses `git` directly. Only the `knockon` binary knows them all. A test enforces this.
 
 ## Protocol
 
@@ -39,8 +39,23 @@ The interface holds no code intelligence. It asks Git directly, so Git keeps wor
 - **Adjusted configs.** TypeScript 7 rejects `baseUrl` and changed defaults that 5.x projects rely on. The adapter gives the server a corrected copy of `tsconfig.json` in memory, and the file on disk stays as it is.
 - **Each file once.** A root config that would take every package's files keeps only those that no package owns.
 - **Errors only where asked.** It checks the files it is given. The whole project is checked on request, one config at a time, and results arrive as they are found.
+- **One scratch document.** Old and staged texts are outlined in a document that stays open. Opening a new one makes the server look through every project.
 - **Warm search.** The first symbol search builds an index, so the daemon runs one as soon as the project is loaded.
 - **No downloads.** By default the server runs `npm install` to fetch type packages. A setting turns this off, and an empty `PATH` makes it impossible.
+
+## Impact
+
+The `impact` crate compares the edits with an older version: the last commit, or where the branch started. The engine holds both versions at once, and reads the old one from memory.
+
+1. **What changed.** Git gives the edited lines. The outline of both versions tells which symbols they belong to. Comments, blank lines and formatting don't count.
+2. **Who can notice.** If the type of a symbol is the same as before, its users can't break, and only its own file is checked.
+3. **Who uses it.** Usages come from the new code. For a name that is gone, they come from the old code.
+4. **What breaks.** The files that use the change are checked, the closest first. An error counts when the old version didn't have it. Each error is given to the change it points at, or else to the closest one. Importers of a moved file, an edited barrel or a file whose imports now lead elsewhere are checked too.
+5. **Which tests run it.** The code around each usage has users too. The walk goes on until it reaches tests.
+
+Pages arrive after each step, so most errors show long before the walk ends. Two limits keep the largest edits in check: 600 usage questions and 1,500 files. When one is reached, the answer is marked as partial.
+
+**It can't see** calls that TypeScript can't see, such as an HTTP request to a route or a provider asked for by a string. Phase 4 adds those.
 
 ## The project's own TypeScript
 

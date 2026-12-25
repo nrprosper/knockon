@@ -4,7 +4,9 @@ mod changes;
 mod code;
 mod commits;
 mod finder;
+mod findings;
 mod history;
+mod impact;
 mod places;
 mod problems;
 
@@ -20,6 +22,7 @@ pub use changes::{Changes, letter};
 pub use code::CodePage;
 pub use finder::Finder;
 pub use history::History;
+pub use impact::Impact;
 pub use places::PlacesPage;
 pub use problems::Problems;
 

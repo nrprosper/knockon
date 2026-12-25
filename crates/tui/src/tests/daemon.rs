@@ -2,8 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use knockon_protocol::{
-    ClientMessage, Confirmation, ErrorKind, Failure, Location, OutlineSymbol, Problem,
-    ProblemsPage, Query, Response, ServerMessage, Symbol, SymbolKind, UsagesPage,
+    ClientMessage, Confirmation, ErrorKind, Failure, ImpactPage, ImpactScope, Location,
+    OutlineSymbol, Problem, ProblemsPage, Query, Response, ServerMessage, Symbol, SymbolKind,
+    UsagesPage,
 };
 
 /// Answers like the real daemon, but finds names by comparing words.
@@ -15,6 +16,8 @@ pub struct Daemon {
     pub confirmed: Vec<Problem>,
     pub confirm_failure: Option<String>,
     pub is_allowed: Option<bool>,
+    pub impact: Vec<ImpactPage>,
+    pub staged_impact: Vec<ImpactPage>,
     pub asked: Vec<Query>,
 }
 
@@ -120,6 +123,13 @@ impl Daemon {
             Query::SetTrust { is_allowed } => {
                 self.is_allowed = Some(is_allowed);
                 one(self.trust())
+            }
+            Query::Impact { scope } => {
+                let pages = match scope {
+                    ImpactScope::Staged => &self.staged_impact,
+                    ImpactScope::Uncommitted | ImpactScope::Branch => &self.impact,
+                };
+                pages.iter().cloned().map(Response::Impact).collect()
             }
             Query::Status | Query::Unknown => Vec::new(),
         }

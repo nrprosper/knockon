@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -14,6 +15,7 @@ type SessionId = u64;
 
 /// Everything the sessions, the engine thread and the watcher share.
 pub struct Shared {
+    pub root: PathBuf,
     pub trust: Trust,
     inner: Mutex<Inner>,
 }
@@ -34,8 +36,9 @@ struct Session {
 }
 
 impl Shared {
-    pub fn new(trust: Trust) -> Self {
+    pub fn new(root: PathBuf, trust: Trust) -> Self {
         Self {
+            root,
             trust,
             inner: Mutex::new(Inner {
                 index: IndexState::Starting,

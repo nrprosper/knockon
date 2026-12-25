@@ -42,3 +42,22 @@ fn a_conflicted_file_is_listed_once() {
     assert!(!merge.unwrap().status.success());
     assert_eq!(sandbox.repository.files().unwrap(), [Path::new("a.ts")]);
 }
+
+#[test]
+fn finds_files_by_word_and_by_text() {
+    let sandbox = Sandbox::new();
+    sandbox.write(".gitignore", "dist/\n");
+    sandbox.write("a.ts", "user.email;\n");
+    sandbox.commit_all("feat: start");
+    sandbox.write("b.ts", "emails; '-e'\n");
+    sandbox.write("dist/c.ts", "email\n");
+    let words = |word: &str| {
+        let found = sandbox.repository.files_with_words(&[word.to_owned()]);
+        found.unwrap()
+    };
+    assert_eq!(words("email"), [Path::new("a.ts")]);
+    assert!(words("nothing").is_empty());
+    let texts = ["-e'".to_owned(), "r.em".to_owned()];
+    let found = sandbox.repository.files_with_texts(&texts).unwrap();
+    assert_eq!(found, ["a.ts", "b.ts"].map(Path::new));
+}

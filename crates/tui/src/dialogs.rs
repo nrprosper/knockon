@@ -1,5 +1,7 @@
+use std::mem;
+
 use knockon_git::{Branch, Change};
-use knockon_protocol::Query;
+use knockon_protocol::{ImpactPage, NewProblem, Query};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
@@ -17,6 +19,7 @@ use crate::work::Action;
 
 const WIDTH: u16 = 64;
 const FILES_SHOWN: usize = 12;
+const PLACES_SHOWN: usize = 3;
 const REASON_LINES: usize = 16;
 
 #[derive(Debug)]
@@ -25,6 +28,7 @@ pub enum Dialog {
     Commit {
         message: Input,
         files: usize,
+        check: Check,
     },
     NewBranch(Input),
     Switch {
@@ -37,6 +41,71 @@ pub enum Dialog {
     },
     /// Whether the project's own TypeScript may run. Holds its version.
     Trust(String),
+}
+
+/// What is known about a commit before it is made.
+#[derive(Debug, Default)]
+pub enum Check {
+    #[default]
+    Asking,
+    /// Holds the first places that would break, and how many there are.
+    Found {
+        first: Vec<String>,
+        breaks: usize,
+        is_complete: bool,
+    },
+    Failed,
+}
+
+impl Check {
+    pub fn add(&mut self, page: ImpactPage) {
+        let (mut first, mut breaks) = match mem::take(self) {
+            Self::Found { first, breaks, .. } => (first, breaks),
+            Self::Asking | Self::Failed => (Vec::new(), 0),
+        };
+        for NewProblem { problem, .. } in page.problems {
+            breaks += 1;
+            if first.len() < PLACES_SHOWN {
+                let name = problem.start.file.file_name().unwrap_or_default();
+                let message = problem.message.lines().next().unwrap_or_default();
+                let place = format!("{}:{}", name.to_string_lossy(), problem.start.line);
+                first.push(printable(format!("{place}  {message}").as_bytes()));
+            }
+        }
+        *self = Self::Found {
+            first,
+            breaks,
+            is_complete: page.last,
+        };
+    }
+
+    fn lines(&self, width: u16, theme: &Theme) -> Vec<Line<'static>> {
+        let one = |text: &str, style| vec![Line::styled(text.to_owned(), style)];
+        match self {
+            Self::Found {
+                first,
+                breaks: breaks @ 1..,
+                ..
+            } => {
+                let title = count(*breaks, "new error");
+                let mut lines = one(&title, theme.bad);
+                lines.extend(first.iter().map(|place| {
+                    let place = Span::styled(place.clone(), theme.muted);
+                    row(vec![place], Vec::new(), width)
+                }));
+                if *breaks > first.len() {
+                    let rest = format!("and {} more, press 5 to see them", breaks - first.len());
+                    lines.push(Line::styled(rest, theme.muted));
+                }
+                lines
+            }
+            Self::Found {
+                is_complete: true, ..
+            } => one("Breaks nothing", theme.good),
+            Self::Asking | Self::Found { .. } => one("Checking what this breaks", theme.muted),
+            Self::Failed => one("Not checked for what it breaks", theme.muted),
+        }
+    }
 }
 
 /// What a key press did to a dialog.
@@ -144,9 +213,17 @@ impl Dialog {
                 lines.extend(EVERYWHERE.iter().map(line));
                 ("Keys".to_owned(), lines, &[("esc", "close")])
             }
-            Self::Commit { message, files } => (
+            Self::Commit {
+                message,
+                files,
+                check,
+            } => (
                 format!("Commit {}", count(*files, "staged file")),
-                vec![typed(message, width)],
+                [
+                    vec![typed(message, width), Line::raw("")],
+                    check.lines(width, theme),
+                ]
+                .concat(),
                 &[
                     ("enter", "commit"),
                     ("ctrl+o", "write in editor"),

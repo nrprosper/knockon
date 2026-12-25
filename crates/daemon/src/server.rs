@@ -39,7 +39,10 @@ where
         return Ok(Exit::AlreadyRunning);
     };
     claim.listener.set_nonblocking(true)?;
-    let shared = Arc::new(Shared::new(Trust::new(options.trust_file.clone())));
+    let shared = Arc::new(Shared::new(
+        options.root.clone(),
+        Trust::new(options.trust_file.clone()),
+    ));
     start_indexing(&shared, options.root.clone(), start_engine);
 
     loop {

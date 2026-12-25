@@ -12,22 +12,28 @@ cp -r fixtures/nest-sample "$work/project"
 git -C "$work/project" init --quiet
 echo 'node_modules/' > "$work/project/.gitignore"
 git -C "$work/project" add --all
-fingerprint() { (cd "$work/project" && find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
+# Measuring the impact edits files and puts them back, so it gets its own committed copy.
+cp -r "$work/project" "$work/edited"
+git -C "$work/edited" -c user.name=Ada -c user.email=ada@example.com -c commit.gpgSign=false commit --quiet --message "chore: save"
+fingerprint() { (cd "$work" && find project edited -name .git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
 
 before=$(fingerprint)
-for what in usages git code problems; do
+for what in usages git code problems impact; do
+  project=project
+  if [[ $what == impact ]]; then project=edited; fi
   strace --follow-forks --quiet=all --trace=socket,connect,execve --string-limit=400 --output="$work/trace-$what" \
-    "$bench" "$what" "$work/project" > "$work/report-$what" &
+    "$bench" "$what" "$work/$project" > "$work/report-$what" &
 done
 # Tracing makes everything slow, so missed time limits don't matter here.
 wait
 after=$(fingerprint)
 
-for what in usages code problems; do
+for what in usages code problems impact; do
   grep --quiet "Files:" "$work/report-$what" || { echo "The daemon never became ready"; cat "$work/report-$what"; exit 1; }
   grep --quiet "AF_UNIX" "$work/trace-$what" || { echo "The trace saw no sockets at all"; exit 1; }
 done
 grep --quiet 'execve(.*"git".*"status"' "$work/trace-git" || { echo "The interface never asked Git"; exit 1; }
+grep --quiet 'execve(.*"git".*"diff"' "$work/trace-impact" || { echo "The impact never asked Git for the edits"; exit 1; }
 own_typescript='typescript/lib/tsc\.js.*"--noEmit"'
 grep --quiet "$own_typescript" "$work/trace-problems" || { echo "The project's own TypeScript never ran"; exit 1; }
 if grep --extended-regexp "AF_INET|AF_NETLINK|execve\(.*(npm|node|curl|wget)\"" "$work"/trace-* | grep --invert-match "$own_typescript"; then

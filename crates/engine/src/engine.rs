@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use knockon_protocol::{Confirmation, Location, OutlineSymbol, Problem, Symbol};
@@ -38,6 +40,33 @@ pub struct FileChange {
     pub kind: ChangeKind,
 }
 
+/// Something that a file declares, with all the lines that belong to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Declaration {
+    pub symbol: OutlineSymbol,
+    /// From the first decorator to the closing brace.
+    pub lines: Range<u32>,
+    pub role: Role,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// It has a name that other code can use.
+    Symbol,
+    /// `describe`, `it` and the like. The name holds the whole call.
+    Test,
+    /// Another function without a name, passed to a call.
+    Callback,
+}
+
+/// Another version of the code, told by how it differs from the files on disk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Version {
+    pub texts: HashMap<PathBuf, String>,
+    /// Files that don't exist in this version.
+    pub missing: Vec<PathBuf>,
+}
+
 pub trait CodeEngine: Send + Sync {
     fn file_count(&self) -> u32;
 
@@ -63,10 +92,52 @@ pub trait CodeEngine: Send + Sync {
 
     fn symbols(&self, text: &str, cancel: &Cancel) -> Result<FoundSymbols, EngineError>;
 
-    fn outline(&self, file: &Path, cancel: &Cancel) -> Result<Vec<OutlineSymbol>, EngineError>;
+    /// What a file declares, from top to bottom and without details inside functions.
+    fn declarations(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Declaration>, EngineError>;
+
+    /// The same for texts that aren't on disk. The path only tells the language.
+    fn declarations_in(
+        &self,
+        texts: &[(&Path, &str)],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Declaration>>, EngineError>;
+
+    fn outline(&self, file: &Path, cancel: &Cancel) -> Result<Vec<OutlineSymbol>, EngineError> {
+        let found = self.declarations(file, cancel)?.into_iter();
+        Ok(found.map(|declaration| declaration.symbol).collect())
+    }
 
     /// Syntax and type errors in one file.
     fn problems(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError>;
+
+    /// Errors that these files would have in another version of the code.
+    fn problems_in(
+        &self,
+        version: &Version,
+        files: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Problem>, EngineError>;
+
+    /// Finds what uses each of these names in another version of the code, themselves included.
+    /// Only the projects that hold one of the last files are searched.
+    fn usages_in(
+        &self,
+        version: &Version,
+        places: &[Position],
+        among: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Location>>, EngineError>;
+
+    /// Tells the whole type of each name in another version of the code.
+    fn types_in(
+        &self,
+        version: &Version,
+        places: &[Position],
+        cancel: &Cancel,
+    ) -> Result<Vec<Option<String>>, EngineError>;
+
+    /// Whether the project of one file reads another file itself, and not what was built from it.
+    fn sees(&self, from: &Path, file: &Path, cancel: &Cancel) -> Result<bool, EngineError>;
 
     /// Checks every project. This can take a while and a lot of memory.
     fn all_problems(

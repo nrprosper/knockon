@@ -34,6 +34,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
         (_, Tab::History) => app.history.draw(frame, body, app.now, theme),
         (_, Tab::Branches) => app.branches.draw(frame, body, app.now, theme),
         (_, Tab::Problems) => app.problems.draw(frame, body, &app.root, is_loading, theme),
+        (_, Tab::Impact) => app.impact.draw(frame, body, &app.root, is_loading, theme),
     }
     if let Some(finder) = &mut app.finder {
         finder.draw(frame, body, is_loading, theme);
@@ -53,11 +54,13 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     };
     let changes = number(app.changes.count());
     let problems = number(app.problems.count());
+    let breaks = number(app.impact.count());
     for (key, name, count, tab) in [
         ("1", "Changes", changes, Tab::Changes),
         ("2", "History", String::new(), Tab::History),
         ("3", "Branches", String::new(), Tab::Branches),
         ("4", "Problems", problems, Tab::Problems),
+        ("5", "Impact", breaks, Tab::Impact),
     ] {
         let (key_style, style) = if app.tab == tab {
             let open = theme.selected.patch(theme.strong);
@@ -67,7 +70,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
         };
         left.push(Span::styled(format!(" {key} "), key_style));
         left.push(Span::styled(name, style));
-        let is_bad = tab == Tab::Problems && !count.is_empty();
+        let is_bad = matches!(tab, Tab::Problems | Tab::Impact) && !count.is_empty();
         let count_style = if is_bad {
             style.patch(theme.bad)
         } else {
@@ -195,6 +198,7 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
             ("tab", "commits"),
         ],
         (Tab::Problems, ..) => app.problems.hints(),
+        (Tab::Impact, ..) => app.impact.hints(),
         (Tab::Branches, ..) => vec![("enter", "switch"), ("N", "new branch")],
     }
 }
