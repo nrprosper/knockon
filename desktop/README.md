@@ -1,6 +1,6 @@
 # knockon for the desktop
 
-A trial. You give Claude a task, it works in a copy of your project, and you see what its work breaks before you accept it. Linux only.
+You give Claude a task, it works in a copy of your project, and you see what its work breaks before you accept it. Linux only, and still early. It doesn't replace the terminal version: both stay, and share one daemon.
 
 ## Build
 
@@ -28,11 +28,33 @@ export KNOCKON_PROGRAM=../target/release/knockon
 target/release/knockon-desktop ~/code/my-project
 ```
 
-Enter sends a task, Esc stops the agent, Ctrl+1 and Ctrl+2 switch between its changes and yours, and Ctrl+Q quits.
+| Key | |
+|---|---|
+| Enter | Send the task |
+| Esc | Stop the agent |
+| Shift+Tab | Next mode |
+| Alt+1, Alt+2 | Open or close the panels "Claude" and "What breaks" |
+| Ctrl+1, Ctrl+2 | Claude's changes, your changes |
+| Ctrl+Q | Quit |
+
+Colours follow the system. `KNOCKON_THEME=light` or `dark` decides otherwise.
+
+## Modes
+
+The menu under the text box has the modes of Claude Code:
+
+| Mode | |
+|---|---|
+| Manual | Asks before it runs a command. The app starts in this mode |
+| Accept edits | Claude Code's own mode for editing without questions |
+| Plan | Writes a plan first, and starts when you agree |
+| Auto | Claude decides what it has to ask |
+
+"Bypass permissions" is left out. In that mode Claude could write to your project itself, and you would not see it first.
 
 ## What reaches your project
 
-Only what you accept. The agent works in a Git worktree under `~/.local/state/knockon/copies`, which starts with your uncommitted edits. Its edits there need no question. Everything else that Claude asks about, such as running a command, waits for your yes. Accept applies the patch on the screen, all of it or nothing, and Undo takes it back. A copy with work that you did not accept stays when you quit.
+Edits reach it only when you accept them. The agent works in a Git worktree under `~/.local/state/knockon/copies`, which starts with your uncommitted edits. Its edits there need no question, and neither do knockon's own tools, which only read. Everything else that Claude asks about, such as running a command, waits for your yes. A command can reach files outside the copy, your project included, so read it before you say yes. In Auto, Claude decides what it asks, so a command may run without your yes. Accept applies the patch on the screen, all of it or nothing, and Undo takes it back. A copy with work that you did not accept stays when you quit.
 
 The copy shares your `node_modules`. If you let the agent install packages, they change for your project too.
 

@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: The desktop app goes on, next to the terminal version
+
+**Decision.** After the numbers of the trial, the app goes on. The terminal version stays, and neither replaces the other. Both use the same daemon.
+
+**Modes.** The app offers the modes of Claude Code: Manual, Accept edits, Plan and Auto. It shows the mode that is really in effect, also when Claude refuses a switch or falls back to another one.
+
+**Left out: "Bypass permissions".** Claude could then write to the project itself, without a preview and a yes. An answer to a plan that leads there is not shown either.
+
+**knockon's own tools run without a question.** They only read. This holds only for the server that the app itself starts, not for another one with the same name.
+
+**The look follows JetBrains IDEs.** A toolbar with the project and its branch, icons at both sides that open and close panels, rounded panels, tabs and a status bar. Colours are close to their dark and light schemes and still always mean the same. It uses none of their icons, fonts or names. A test checks that every text has a contrast of at least 4.5 to 1.
+
+**Limit.** In Auto, Claude decides what it asks. A command it runs without asking can reach files outside the copy.
+
 ## 2026-12-25: A desktop app, as a trial
 
 **Question.** Can a Rust app run a coding agent and show what its work breaks before you accept it, and stay fast? This trial has one window and one Claude session. Whether it goes on is decided from the numbers in [benchmarks.md](benchmarks.md#desktop-trial).

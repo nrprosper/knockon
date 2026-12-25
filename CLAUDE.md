@@ -20,7 +20,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 | `crates/mcp` | The server for coding agents, `knockon mcp`. Never writes, and never sends `Query::Apply` or `Query::SetTrust` |
 | `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, `code/` for reading source, and `tests/` that drive it against real repositories |
 | `crates/knockon` | The binary, and the only place that wires crates together |
-| `desktop/` | Trial of a desktop app that runs an agent in a copy. A workspace of its own, see [its README](desktop/README.md) |
+| `desktop/` | The desktop app, which runs an agent in a copy. It stays next to the terminal version. A workspace of its own, see [its README](desktop/README.md) |
 | `tools/bench` | Measures the targets against the real binary |
 | `tools/engine-compare` | Compares the native and Node engines |
 | `fixtures/nest-sample` | Sample NestJS app. `expected.json` is labelled by hand |

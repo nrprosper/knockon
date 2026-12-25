@@ -301,4 +301,24 @@ This uses an agent with a script that edits at once, so it is the time that knoc
 | From nothing | 7 min 48 s |
 | After a change | about 20 s |
 
+### With the JetBrains-like look
+
+| Measure | p50 | p95 | Worst | Limit | Result |
+|---|---|---|---|---|---|
+| First frame, 20 starts | 347 ms | 538 ms | 609 ms | 50 ms | miss |
+| First frame, program not in the file cache, 5 starts | 475 ms | 491 ms | 491 ms | 50 ms | miss |
+| Key to picture, 320 keys | 8.4 ms | 13.8 ms | 15.4 ms | 16 ms | pass |
+| Drawing one frame | 2.8 ms | 3.8 ms | 53.5 ms | - | - |
+
+The first frame was slower than in the trial, so both versions were run in turns, 20 starts each. Other programs were busy during both runs.
+
+| First frame, p50 / p95 | Round 1 | Round 2 |
+|---|---|---|
+| Before the new look | 264 / 304 ms | 256 / 387 ms |
+| With the new look | 266 / 322 ms | 250 / 313 ms |
+
+The look doesn't slow the start. On the sample app an edit is shown 426 to 437 ms after the task and checked after 767 to 789 ms, 3 runs. The window uses 78 MB.
+
+### Network
+
 A traced session with the scripted agent opened only local sockets.
