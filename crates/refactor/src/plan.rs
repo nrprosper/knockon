@@ -14,6 +14,8 @@ pub struct Plan {
     pub title: String,
     pub files: Vec<FileChange>,
     pub moved: Option<Move>,
+    /// The old and the new name.
+    pub renamed: Option<(String, String)>,
     #[serde(skip)]
     pub notes: Vec<PlanNote>,
     /// Other files that could break, by their place before the move.
@@ -62,6 +64,7 @@ impl Plan {
             title,
             files: Vec::new(),
             moved: None,
+            renamed: None,
             notes: Vec::new(),
             reached: Vec::new(),
             is_undo: false,
@@ -175,6 +178,7 @@ impl Plan {
             title: format!("Undo {title}"),
             files: self.files.iter().map(turn).collect(),
             moved,
+            renamed: self.renamed.clone().map(|(old, new)| (new, old)),
             notes: Vec::new(),
             reached: Vec::new(),
             is_undo: true,

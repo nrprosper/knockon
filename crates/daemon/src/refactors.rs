@@ -84,6 +84,7 @@ impl Refactors {
             edits: plan.edits(root),
             version: plan.version(),
             files: plan.to_check(),
+            renamed: plan.renamed.clone(),
         };
         check_plan(engine, repository, &planned, cancel, &|page| {
             respond(Response::Impact(Box::new(page)));

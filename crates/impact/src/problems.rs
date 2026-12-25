@@ -15,6 +15,7 @@ pub struct Checker<'a> {
     /// Set when the code to check isn't what is on disk.
     now: Option<&'a Version>,
     moves: HashMap<PathBuf, Move>,
+    pub renamed: Option<(String, String)>,
 }
 
 /// How an edited file came from its old version.
@@ -43,6 +44,7 @@ impl<'a> Checker<'a> {
             before,
             now,
             moves: moves.collect(),
+            renamed: None,
         }
     }
 
@@ -79,6 +81,9 @@ impl<'a> Checker<'a> {
                 .start
                 .file
                 .clone_from(old_paths.get(&problem.start.file)?);
+            if let Some((old, new)) = &self.renamed {
+                problem.message = with_name(&problem.message, old, new);
+            }
             Some(problem)
         });
         Ok(self.subtract(now, before.collect()))
@@ -128,4 +133,23 @@ impl<'a> Checker<'a> {
             None => Some(line),
         }
     }
+}
+
+/// Puts a new name into a text, wherever the old one stands as a whole word.
+fn with_name(text: &str, old: &str, new: &str) -> String {
+    let is_letter = |letter: char| letter.is_alphanumeric() || letter == '_' || letter == '$';
+    let mut result = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(is_letter) {
+        let word = &rest[start..];
+        let end = word.find(|letter| !is_letter(letter)).unwrap_or(word.len());
+        result.push_str(&rest[..start]);
+        result.push_str(if word[..end] == *old {
+            new
+        } else {
+            &word[..end]
+        });
+        rest = &word[end..];
+    }
+    result + rest
 }

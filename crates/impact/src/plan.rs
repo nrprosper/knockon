@@ -18,6 +18,8 @@ pub struct Planned {
     pub version: Version,
     /// The files that could break, the most likely first.
     pub files: Vec<PathBuf>,
+    /// The old and the new name, which old errors can mention.
+    pub renamed: Option<(String, String)>,
 }
 
 /// Finds out what planned edits would break. Lines count as they would be afterwards.
@@ -31,7 +33,8 @@ pub fn check_plan(
     let root = repository.root();
     let before = Version::default();
     let now = Some(&plan.version);
-    let checker = Checker::new(engine, cancel, root, &plan.edits, &before, now);
+    let mut checker = Checker::new(engine, cancel, root, &plan.edits, &before, now);
+    checker.renamed.clone_from(&plan.renamed);
     let total = u32::try_from(plan.files.len()).unwrap_or(u32::MAX);
     let mut page = ImpactPage {
         total,

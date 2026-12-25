@@ -61,6 +61,7 @@ pub fn rename(project: Project<'_>, at: &Position, new: &str) -> Result<Plan> {
     meaning::compare(project, &mut draft, &start, &edited, &version, (&old, new))?;
     (plan.files, plan.notes) = draft.finish();
     plan.reached = reached;
+    plan.renamed = Some((old, new.to_owned()));
     Ok(plan)
 }
 

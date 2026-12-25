@@ -2,5 +2,6 @@
 
 mod cases;
 mod nest;
+mod plans;
 mod sample;
 mod support;

@@ -7,7 +7,7 @@ use std::process::Command;
 use knockon_engine::native::NativeEngine;
 use knockon_engine::{Cancel, ChangeKind, CodeEngine, FileChange, is_skipped};
 use knockon_git::Repository;
-use knockon_impact::{ImpactError, analyse};
+use knockon_impact::{ImpactError, Planned, analyse, check_plan};
 use knockon_protocol::{EditKind, ImpactPage, ImpactScope, Location};
 
 /// A committed project with a running engine.
@@ -93,6 +93,15 @@ impl Project {
 
     pub fn impact(&self) -> Impact {
         self.impact_of(ImpactScope::Uncommitted)
+    }
+
+    /// What edits would break that aren't on disk.
+    pub fn check(&self, plan: &Planned) -> Impact {
+        let pages = RefCell::new(Vec::new());
+        let respond = |page| pages.borrow_mut().push(page);
+        let cancel = Cancel::default();
+        check_plan(&self.engine, &self.repository, plan, &cancel, &respond).unwrap();
+        Impact::new(&self.root, pages.into_inner())
     }
 
     /// Cancels as soon as the first page arrives.
