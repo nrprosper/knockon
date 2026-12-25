@@ -2,31 +2,11 @@
 
 You give Claude a task, it works in a copy of your project, and you see what its work breaks before you accept it. Linux only, and still early. It doesn't replace the terminal version: both stay, and share one daemon.
 
-## Build
+![Claude's changes in the middle, and what they break on the right](../docs/images/desktop.png)
 
-It needs a few system packages, on Ubuntu:
+To install or build it, see [the guide](../docs/install-desktop.md).
 
-```sh
-sudo apt install pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev
-```
-
-Then, from the root of the repository:
-
-```sh
-cargo build --release                  # knockon itself
-cd desktop && cargo build --release    # about 8 minutes the first time
-```
-
-## Run
-
-The app needs Claude Code, signed in, and its adapter for the [Agent Client Protocol](https://agentclientprotocol.com):
-
-```sh
-npm install --prefix ../target/agents/claude --ignore-scripts --omit=optional @agentclientprotocol/claude-agent-acp@0.119.2
-export KNOCKON_AGENT=../target/agents/claude/node_modules/.bin/claude-agent-acp
-export KNOCKON_PROGRAM=../target/release/knockon
-target/release/knockon-desktop ~/code/my-project
-```
+## Keys
 
 | Key | |
 |---|---|
@@ -62,6 +42,7 @@ The copy shares your `node_modules`. If you let the agent install packages, they
 
 ```sh
 cargo test                                             # needs `cargo build` in the root first
+cargo deny check                                       # licences, and no network libraries
 cargo build --release --features measure,driver
 rustc --edition 2024 -O examples/measure.rs -o target/measure
 target/measure start target/release/knockon-desktop PROJECT

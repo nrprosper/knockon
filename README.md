@@ -6,7 +6,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 
 ![Two edits, the ten errors they cause, and the routes and tests that run them](docs/images/impact.png)
 
-> **Status: early development.** Every phase below is written. The last ones are being reviewed, and there is no ready-made program to download yet.
+> **Status: early development.** Every phase below is written, and the last ones are being reviewed. Ready-made programs come with the first release after 0.1.0.
 
 ## Roadmap
 
@@ -20,6 +20,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 | 5. Refactoring | Rename, move, change signature | In review |
 | 6. Run | Scripts, tests, terminal panes | In review |
 | 7. Agents | CLI and MCP server for coding agents | In review |
+| Desktop app | Claude works in a copy, and you see what it breaks | In review |
 
 ## Promises
 
@@ -27,15 +28,23 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 - **Careful.** Your files never change without a preview and your confirmation.
 - **Fast.** First frame under 50 ms, key presses under 16 ms, usages under 200 ms. Measured results, including misses, are in [docs/benchmarks.md](docs/benchmarks.md).
 
-## Try it
+## Install
 
-Releases don't include a ready-made program yet, so build it from source. You need Linux on x86-64, Git, [rustup](https://rustup.rs) and a C compiler.
+There are two versions, and they share one engine. Use either or both, on Linux x86-64:
+
+| Version | For | Guide |
+|---|---|---|
+| Terminal | Reading, checking and refactoring code with the keyboard, and answering coding agents | [Install the terminal version](docs/install-terminal.md) |
+| Desktop | Giving Claude a task and seeing what its work breaks before you accept it | [Install the desktop app](docs/install-desktop.md) |
+
+![The desktop app: Claude's changes in the middle, and what they break on the right](docs/images/desktop.png)
+
+The rest of this page is about the terminal version. The desktop app has [a page of its own](desktop/README.md).
+
+## Use it
 
 ```sh
-git clone https://github.com/nrprosper/knockon && cd knockon
-scripts/fetch-engine.sh          # downloads the pinned TypeScript engine, once
-cargo build --release
-target/release/knockon ~/code/my-nest-app
+knockon ~/code/my-nest-app
 ```
 
 | Key | Action |
@@ -123,7 +132,7 @@ Before the first script or test of a project, knockon asks whether its code may 
 An agent that searches text finds too much and misses aliases. knockon gives it what the compiler knows. In your project's folder, for Claude Code:
 
 ```sh
-claude mcp add knockon -- ~/code/knockon/target/release/knockon mcp
+claude mcp add knockon -- ~/.local/bin/knockon mcp
 ```
 
 Other agents take the same command in their own settings:

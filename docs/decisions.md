@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: Releases hold ready-made programs
+
+**Decision.** A release has two archives for Linux x86-64: the terminal version, and both versions together. The app needs `knockon` beside it, so an archive with the app alone would not work.
+
+**Why plain archives.** One format works on every distribution and needs no root. Packages for apt and others can follow when someone asks.
+
+**Built the same way for every pull request**, then unpacked in an empty folder and used. A release only repeats what was already checked. Release builds don't use a cache, because a pull request could have filled it.
+
+**Licences.** Each archive lists every package it was built from, with their licence texts, and the licence of the TypeScript engine.
+
+**Limit.** The programs need glibc 2.39, because CI builds them on Ubuntu 24.04. Claude's adapter can't be included, so the guide has a step for it.
+
 ## 2026-12-25: The desktop app goes on, next to the terminal version
 
 **Decision.** After the numbers of the trial, the app goes on. The terminal version stays, and neither replaces the other. Both use the same daemon.
@@ -22,7 +34,7 @@ Newest first. Each entry says what was chosen, why, and what would change it. Re
 
 **Decision.** GPUI Kit draws the window, and the Agent Client Protocol talks to the agent. The app lives in `desktop/`, a workspace of its own, and uses the same daemon as the terminal version.
 
-**Why a workspace of its own.** The toolkit brings 800 packages, among them network libraries for other systems. On Linux none of them is compiled in, but `deny.toml` would refuse them. knockon itself stays as strict as before.
+**Why a workspace of its own.** The toolkit brings 800 packages, among them network libraries for other systems. On Linux none of them is compiled in, and `desktop/deny.toml` makes sure of it. It allows more licences than knockon's own list, which stays as strict as before.
 
 **The agent works in a copy.** The copy is a detached Git worktree that starts with the user's uncommitted edits. Edits inside it need no question, because nothing in it counts until it is accepted. Every other question of the agent goes to the user, and answers such as "always allow" are not offered. Which steps need a question is up to the agent, and the app starts it in the mode that asks. Accept applies exactly the patch on the screen, all or nothing. Undo takes it back.
 
