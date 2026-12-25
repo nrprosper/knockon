@@ -137,7 +137,11 @@ fn runs_the_projects_own_typescript_only_when_allowed() {
     assert!(before.contains("TS2554"), "{before}");
     assert!(!before.contains("own TypeScript"), "{before}");
     let query = Query::SetTrust { is_allowed: true };
-    shared::tell_daemon(&sample.folder, ClientMessage::Request { id: 1, query });
+    shared::tell_daemon(
+        &sample.folder,
+        &sample.root,
+        ClientMessage::Request { id: 1, query },
+    );
     let deadline = Instant::now() + shared::WAIT;
     while !sample
         .ask(&["problems"])

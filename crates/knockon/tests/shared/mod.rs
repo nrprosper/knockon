@@ -51,18 +51,23 @@ pub fn new_folder(name: &str) -> PathBuf {
     folder.canonicalize().unwrap()
 }
 
-pub fn tell_daemon(folder: &Path, message: ClientMessage) {
-    let endpoint = Endpoint::new(&folder.join("runtime"), &folder.join("project"));
+pub fn tell_daemon(folder: &Path, root: &Path, message: ClientMessage) {
+    let endpoint = Endpoint::new(&folder.join("runtime"), root);
     let client = Client::start(endpoint, "test", Box::new(|| Ok(())), |_| {});
     client.send(message);
 }
 
 pub fn stop_daemon(folder: &Path) {
-    let endpoint = Endpoint::new(&folder.join("runtime"), &folder.join("project"));
+    stop_daemon_of(folder, &folder.join("project"));
+}
+
+/// Copies of the project can have daemons too.
+pub fn stop_daemon_of(folder: &Path, root: &Path) {
+    let endpoint = Endpoint::new(&folder.join("runtime"), root);
     if !endpoint.socket.exists() {
         return;
     }
-    tell_daemon(folder, ClientMessage::Shutdown);
+    tell_daemon(folder, root, ClientMessage::Shutdown);
     let deadline = Instant::now() + WAIT;
     while endpoint.socket.exists() {
         assert!(Instant::now() < deadline, "the daemon is still running");

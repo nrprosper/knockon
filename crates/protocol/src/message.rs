@@ -123,6 +123,12 @@ pub enum Query {
     },
     /// Answers once every edit made before it is known. Since version 1.6.
     Sync,
+    /// A question about another worktree of the same repository. Paths in the question and the
+    /// answer are those of the copy. Since version 1.7.
+    InCopy {
+        copy: PathBuf,
+        query: Box<Query>,
+    },
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -317,4 +323,7 @@ pub enum ErrorKind {
     InvalidRequest,
     /// The user hasn't allowed this. Since version 1.2.
     NotAllowed,
+    /// The copy is set up in another way than the project, so ask a daemon of its own.
+    /// Since version 1.7.
+    NeedsOwnEngine,
 }

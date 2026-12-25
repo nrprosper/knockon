@@ -1,9 +1,10 @@
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use knockon_client::{Client, ClientEvent, LaunchDaemon};
 use knockon_protocol::{
-    Applied, ClientMessage, Endpoint, IndexState, Query, Response, ServerMessage,
+    Applied, ClientMessage, Endpoint, ErrorKind, IndexState, Query, Response, ServerMessage,
 };
 
 use crate::AskError;
@@ -15,6 +16,7 @@ pub struct Connection {
     stopper: Stopper,
     last_id: u64,
     has_changed: Cell<bool>,
+    copy: Option<PathBuf>,
 }
 
 enum Event {
@@ -46,6 +48,15 @@ impl Connection {
             stopper,
             last_id: 0,
             has_changed: Cell::new(false),
+            copy: None,
+        }
+    }
+
+    /// Asks the daemon of a project about a copy of it, which needs no second engine.
+    pub fn about_copy(self, copy: PathBuf) -> Self {
+        Self {
+            copy: Some(copy),
+            ..self
         }
     }
 
@@ -84,6 +95,14 @@ impl Connection {
     ) -> Result<(), AskError> {
         self.last_id += 1;
         let request = self.last_id;
+        let query = match &self.copy {
+            // The project's own edits have to be known first, because the copy is told by them.
+            Some(copy) if query != Query::Sync => Query::InCopy {
+                copy: copy.clone(),
+                query: Box::new(query),
+            },
+            _ => query,
+        };
         self.client
             .send(ClientMessage::Request { id: request, query });
         loop {
@@ -94,6 +113,9 @@ impl Connection {
                 continue;
             }
             let is_last = match &response {
+                Response::Failed(failure) if failure.error == ErrorKind::NeedsOwnEngine => {
+                    return Err(AskError::NeedsOwnEngine(failure.message.clone()));
+                }
                 Response::Failed(failure) => return Err(AskError::new(&*failure.message)),
                 Response::Usages(page) => page.last,
                 Response::Problems(page) => page.last,

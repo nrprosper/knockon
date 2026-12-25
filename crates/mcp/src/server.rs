@@ -19,7 +19,7 @@ pub fn serve<O: Write + Send>(
     project: &Project,
     input: impl BufRead,
     output: O,
-    connect: impl Fn() -> Connection + Sync,
+    connect: impl Fn(Daemon) -> Connection + Sync,
 ) -> io::Result<()> {
     let server = Server {
         project,
@@ -52,6 +52,14 @@ pub fn serve<O: Write + Send>(
     })
 }
 
+/// Which daemon to ask.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Daemon {
+    Usual,
+    /// Agents in a copy usually share the project's daemon. This one belongs to the copy.
+    ForThisFolder,
+}
+
 struct Server<'a, O, C> {
     project: &'a Project,
     connect: C,
@@ -68,7 +76,7 @@ struct Call {
     progress_token: Option<Value>,
 }
 
-impl<O: Write + Send, C: Fn() -> Connection + Sync> Server<'_, O, C> {
+impl<O: Write + Send, C: Fn(Daemon) -> Connection + Sync> Server<'_, O, C> {
     fn receive<'s>(
         &'s self,
         message: Value,
@@ -116,7 +124,7 @@ impl<O: Write + Send, C: Fn() -> Connection + Sync> Server<'_, O, C> {
                     arguments: parameters["arguments"].clone(),
                     progress_token: (!token.is_null()).then(|| token.clone()),
                 };
-                let connection = (self.connect)();
+                let connection = (self.connect)(Daemon::Usual);
                 self.lock()
                     .insert(call.id.to_string(), connection.stopper());
                 scope.spawn(move || self.answer(&call, connection));
@@ -129,7 +137,16 @@ impl<O: Write + Send, C: Fn() -> Connection + Sync> Server<'_, O, C> {
     }
 
     fn answer(&self, call: &Call, mut connection: Connection) {
-        let answer = self.ask(call, &mut connection);
+        let mut answer = self.ask(call, &mut connection);
+        if matches!(answer, Err(AskError::NeedsOwnEngine(_))) {
+            connection = (self.connect)(Daemon::ForThisFolder);
+            // Nothing stands here when the call was cancelled meanwhile.
+            match self.lock().get_mut(&call.id.to_string()) {
+                Some(stopper) => *stopper = connection.stopper(),
+                None => return,
+            }
+            answer = self.ask(call, &mut connection);
+        }
         // A cancelled call must stay silent.
         if self.lock().remove(&call.id.to_string()).is_none() {
             return;
