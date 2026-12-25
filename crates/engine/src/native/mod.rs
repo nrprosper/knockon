@@ -6,6 +6,7 @@ mod config;
 mod confirm;
 mod declarations;
 mod description;
+mod edits;
 mod engine;
 mod origins;
 mod ownership;

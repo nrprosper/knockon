@@ -9,7 +9,7 @@ use knockon_client::{Client, ClientEvent, LaunchDaemon};
 use knockon_daemon::{Exit, Options, serve};
 use knockon_engine::{
     Cancel, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems, Origin,
-    Position, Syntax, Version,
+    Position, Syntax, TextEdit, Version,
 };
 use knockon_protocol::{
     Confirmation, Endpoint, IndexState, Location, Problem, Response, ServerMessage, Symbol,
@@ -120,6 +120,14 @@ impl CodeEngine for FakeEngine {
             .iter()
             .map(|(_, offsets)| vec![None; offsets.len()])
             .collect())
+    }
+
+    fn rename(&self, _: &Position, _: &str, _: &Cancel) -> Result<Vec<TextEdit>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    fn move_file(&self, _: &Path, _: &Path, _: &Cancel) -> Result<Vec<TextEdit>, EngineError> {
+        Ok(Vec::new())
     }
 
     fn sees(&self, _: &Path, _: &Path, _: &Cancel) -> Result<bool, EngineError> {
