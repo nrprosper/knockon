@@ -1,6 +1,27 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, io};
+
+/// Editors with a window, and what people call them. The first one found is used.
+const WITH_WINDOW: [(&str, &str); 14] = [
+    ("webstorm", "WebStorm"),
+    ("idea", "IntelliJ IDEA"),
+    ("code", "VS Code"),
+    ("cursor", "Cursor"),
+    ("windsurf", "Windsurf"),
+    ("zed", "Zed"),
+    ("zeditor", "Zed"),
+    ("codium", "VSCodium"),
+    ("code-insiders", "VS Code Insiders"),
+    ("subl", "Sublime Text"),
+    ("phpstorm", "PhpStorm"),
+    ("pycharm", "PyCharm"),
+    ("goland", "GoLand"),
+    ("rustrover", "RustRover"),
+];
+
+/// Where JetBrains Toolbox puts its commands. Programs started from a menu often don't see it.
+const TOOLBOX: &str = ".local/share/JetBrains/Toolbox/scripts";
 
 /// How an editor takes a line number, and whether it needs the terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,7 +34,21 @@ enum Style {
     Unknown,
 }
 
-#[derive(Debug)]
+impl Style {
+    fn of(name: &str) -> Self {
+        match name {
+            "vi" | "vim" | "nvim" | "nano" | "emacs" | "emacsclient" | "kak" | "micro" | "joe"
+            | "ne" => Style::PlusLine,
+            "hx" | "helix" => Style::Colon,
+            "code" | "code-insiders" | "codium" | "cursor" | "windsurf" => Style::GuiGoto,
+            "zed" | "zeditor" | "subl" => Style::GuiColon,
+            "webstorm" | "idea" | "phpstorm" | "pycharm" | "goland" | "rustrover" => Style::GuiLine,
+            _ => Style::Unknown,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Editor {
     program: String,
     arguments: Vec<String>,
@@ -29,19 +64,44 @@ impl Editor {
             .find_map(|value| Self::parse(&value))
     }
 
-    fn parse(value: &str) -> Option<Self> {
+    /// An editor with a window of its own: the user's, or else one that is installed.
+    pub fn with_window() -> Option<Self> {
+        let chosen = Self::from_environment().filter(|editor| !editor.needs_terminal());
+        chosen.or_else(|| {
+            let path = env::var_os("PATH").unwrap_or_default();
+            let mut folders: Vec<_> = env::split_paths(&path).collect();
+            folders.extend(env::home_dir().map(|home| home.join(TOOLBOX)));
+            Self::installed(&folders)
+        })
+    }
+
+    fn installed(folders: &[PathBuf]) -> Option<Self> {
+        let mut programs = WITH_WINDOW.iter().flat_map(|(program, _)| {
+            let places = folders.iter();
+            places.map(move |folder| folder.join(program))
+        });
+        let program = programs.find(|program| program.is_file())?;
+        Some(Self {
+            style: Style::of(program.file_name()?.to_str()?),
+            program: program.to_str()?.to_owned(),
+            arguments: Vec::new(),
+        })
+    }
+
+    /// What people call it.
+    pub fn name(&self) -> &str {
+        let name = Path::new(&self.program).file_name();
+        let name = name.and_then(|name| name.to_str()).unwrap_or_default();
+        let known = WITH_WINDOW.iter().find(|(program, _)| *program == name);
+        known.map_or(name, |(_, called)| called)
+    }
+
+    /// Reads a setting such as `code --wait`.
+    pub fn parse(value: &str) -> Option<Self> {
         let mut words = value.split_whitespace().map(str::to_owned);
         let program = words.next()?;
         let name = Path::new(&program).file_name()?.to_str()?;
-        let style = match name {
-            "vi" | "vim" | "nvim" | "nano" | "emacs" | "emacsclient" | "kak" | "micro" | "joe"
-            | "ne" => Style::PlusLine,
-            "hx" | "helix" => Style::Colon,
-            "code" | "code-insiders" | "codium" | "cursor" | "windsurf" => Style::GuiGoto,
-            "zed" | "zeditor" | "subl" => Style::GuiColon,
-            "webstorm" | "idea" | "phpstorm" | "pycharm" | "goland" => Style::GuiLine,
-            _ => Style::Unknown,
-        };
+        let style = Style::of(name);
         Some(Self {
             program,
             arguments: words.collect(),
@@ -116,6 +176,21 @@ mod tests {
             let wanted: (Vec<String>, bool) = (wanted, needs_terminal);
             assert_eq!(opened(editor), wanted, "{editor}");
         }
+    }
+
+    #[test]
+    fn finds_an_installed_editor_and_knows_its_name() {
+        let folder = env::temp_dir().join(format!("knockon-editors-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let folders = [PathBuf::from("/nowhere"), folder.clone()];
+        assert!(Editor::installed(&folders).is_none());
+        std::fs::write(folder.join("code"), "").unwrap();
+        std::fs::write(folder.join("webstorm"), "").unwrap();
+        let editor = Editor::installed(&folders).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(editor.name(), "WebStorm");
+        assert!(!editor.needs_terminal());
+        assert_eq!(Editor::parse("/usr/bin/nvim").unwrap().name(), "nvim");
     }
 
     #[test]
