@@ -40,6 +40,30 @@ Newest first. Each entry says what was chosen, why, and what would change it. Re
 
 **Known limit.** Only a newer protocol counts as an update. A daemon with the same protocol keeps running until it is idle.
 
+## 2026-12-25: Compare types to skip harmless edits
+
+**Problem.** Most edits change the inside of a function. Following all its users each time would be slow, and it could never find an error.
+
+**Decision.** knockon asks the engine for the type of the symbol before and after. If the text of both is the same, only the edited file is checked for errors. Usages and tests are still shown, because the behaviour may have changed.
+
+**Same name, other type.** Two files can both declare `User`, so types are compared with the file they come from. When an edited import takes a name from another file, the lines that use the name don't change. knockon then checks every file that imports the edited one.
+
+**Known limit.** Such an import isn't listed as a change, and only direct importers are checked.
+
+## 2026-12-25: Say when a package only sees the last build
+
+**Problem.** In many monorepos, packages import each other's build output. An edit to the source then breaks nobody until the next build, and "breaks nothing" would be a dangerous answer.
+
+**Decision.** For each edited package, knockon asks whether one other package that imports it reads the source. If not, the screen names the package. knockon never runs the build, because that is code from the project.
+
+**Known limit.** Only one importing package is asked. If another one is set up differently, that isn't noticed.
+
+## 2026-12-25: Keep one scratch document open
+
+**Problem.** The changed symbols took 1.5 s to appear on `novu`. Each opened text made the engine look through every project, for about 0.7 s.
+
+**Decision.** One document per language stays open, and only its text is replaced. That takes 4 ms. The changed symbols now appear after about 0.15 s.
+
 ## 2026-12-25: Use the native TypeScript 7 engine
 
 **Decision.** The daemon runs TypeScript 7.1.2, the native version written in Go. It sits behind the `CodeEngine` trait, so it can be replaced.

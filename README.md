@@ -4,9 +4,9 @@
 
 knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to code intelligence: change a method, and it shows who uses it, which types no longer fit and which tests are affected. It is keyboard-driven and has no text editor of its own, so files open in yours.
 
-![Changed files on the left, and the diff of the selected one on the right](docs/images/changes.png)
+![Two edits, the ten errors they cause, the tests that run them and the code that uses them](docs/images/impact.png)
 
-> **Status: early development.** Today it is a fast Git interface, with search, definitions, usages and type errors for the code beside it. Next comes the full impact of a change.
+> **Status: early development.** Today it shows what your edits break, beside a fast Git interface, search, definitions, usages and type errors. Next comes NestJS: modules, providers, routes and guards.
 
 ## Roadmap
 
@@ -15,7 +15,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 | 0. Spike | Daemon, protocol, empty interface, engine choice, benchmarks | Done |
 | 1. Git | Changed files, diffs, stage, commit, log, branches, blame | In review |
 | 2. Intelligence | File and symbol search, definition, usages, type errors | In review |
-| 3. Impact | Usages, new type errors and affected tests for each change | Planned |
+| 3. Impact | Usages, new type errors and affected tests for each change | In review |
 | 4. NestJS | Module graph, DI providers, routes, guards | Planned |
 | 5. Refactoring | Rename, move, change signature | Planned |
 | 6. Run | Scripts, tests, terminal panes | Planned |
@@ -42,7 +42,7 @@ target/release/knockon ~/code/my-nest-app
 |---|---|
 | `f` | Find a file. `users:42` goes to line 42 |
 | `s` | Find a class, function, method or other symbol |
-| `1` `2` `3` `4` | Changes, history, branches, problems |
+| `1` to `5` | Changes, history, branches, problems, impact |
 | `j` `k`, arrows, `g` `G` | Move, first, last |
 | `Tab` | Between the list and the diff |
 | `n` `p` | Next and previous change in a diff |
@@ -54,6 +54,22 @@ target/release/knockon ~/code/my-nest-app
 | `Enter` | Open what is selected: code at a line of a diff, a commit, or a branch after a preview |
 | `N` | New branch, from the branches screen |
 | `?` `r` `q` | All keys, refresh, quit |
+
+### What your edits break
+
+Press `5`. On the left is each class, method, property or function you changed. On the right is what that change does:
+
+- **Breaks:** type errors that weren't there before your edits. Old errors are left out.
+- **Tests that run it:** tests that reach the change, directly or through other code.
+- **Used by:** the code that uses it.
+
+`a` switches between everything that isn't committed, only what is staged, and the whole branch. The same check runs on the staged files while you write a commit message.
+
+An edit that keeps the type of a function can't break its users, so knockon says so quickly. In a monorepo, a package may only see the last build of another one. knockon then names that package, because the errors would show up only after a build.
+
+### Reading code
+
+![Changed files on the left, and the diff of the selected one on the right](docs/images/changes.png)
 
 In a file, `h` and `l` move from name to name:
 
