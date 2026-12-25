@@ -8,10 +8,13 @@ use std::time::Instant;
 use knockon_engine::CodeEngine;
 use knockon_protocol::{IndexState, ProtocolVersion, ServerMessage};
 
+use crate::trust::Trust;
+
 type SessionId = u64;
 
 /// Everything the sessions, the engine thread and the watcher share.
 pub struct Shared {
+    pub trust: Trust,
     inner: Mutex<Inner>,
 }
 
@@ -31,8 +34,9 @@ struct Session {
 }
 
 impl Shared {
-    pub fn new() -> Self {
+    pub fn new(trust: Trust) -> Self {
         Self {
+            trust,
             inner: Mutex::new(Inner {
                 index: IndexState::Starting,
                 engine: None,

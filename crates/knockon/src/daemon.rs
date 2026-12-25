@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::{env, io};
 
-use knockon_client::runtime_directory;
+use knockon_client::{runtime_directory, state_directory};
 use knockon_daemon::{Exit, Options, serve};
 use knockon_engine::CodeEngine;
 use knockon_engine::native::NativeEngine;
@@ -15,7 +15,9 @@ pub fn run(root: PathBuf) -> io::Result<()> {
     // Leaving the terminal's session keeps the daemon alive after the terminal closes.
     let _ = rustix::process::setsid();
     let endpoint = Endpoint::new(&runtime_directory(), &root);
+    let state = state_directory().ok_or_else(|| io::Error::other("HOME isn't set"))?;
     let options = Options {
+        trust_file: state.join("knockon/trust").join(&endpoint.name),
         root: root.clone(),
         endpoint,
         idle_timeout: idle_timeout()?,

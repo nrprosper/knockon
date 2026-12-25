@@ -1,14 +1,19 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use knockon_client::{Client, ClientEvent};
+use knockon_client::{Client, ClientEvent, LaunchDaemon};
 use knockon_daemon::{Exit, Options, serve};
-use knockon_engine::{Cancel, CodeEngine, EngineError, FileChange, Position};
-use knockon_protocol::{Endpoint, IndexState, Location, Response, ServerMessage};
+use knockon_engine::{
+    Cancel, CodeEngine, EngineError, FileChange, FoundSymbols, OnProblems, Position,
+};
+use knockon_protocol::{
+    Confirmation, Endpoint, IndexState, Location, OutlineSymbol, Problem, Response, ServerMessage,
+    Symbol, SymbolKind,
+};
 
 pub const WAIT: Duration = Duration::from_secs(5);
 
@@ -39,9 +44,81 @@ impl CodeEngine for FakeEngine {
         Ok((1..=self.usages).map(place).collect())
     }
 
+    fn definition(&self, position: &Position, _: &Cancel) -> Result<Vec<Location>, EngineError> {
+        Ok(vec![location(&position.file, position.line + 1)])
+    }
+
+    fn implementations(&self, _: &Position, _: &Cancel) -> Result<Vec<Location>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    fn describe(&self, _: &Position, _: &Cancel) -> Result<Option<String>, EngineError> {
+        Ok(None)
+    }
+
+    fn symbols(&self, text: &str, _: &Cancel) -> Result<FoundSymbols, EngineError> {
+        let symbol = Symbol {
+            name: text.to_owned(),
+            kind: SymbolKind::Class,
+            container: None,
+            location: location(Path::new("/a.ts"), 1),
+        };
+        Ok(FoundSymbols {
+            symbols: vec![symbol],
+            is_partial: true,
+        })
+    }
+
+    fn outline(&self, _: &Path, _: &Cancel) -> Result<Vec<OutlineSymbol>, EngineError> {
+        Ok(Vec::new())
+    }
+
+    fn problems(&self, file: &Path, _: &Cancel) -> Result<Vec<Problem>, EngineError> {
+        Ok(vec![problem(file)])
+    }
+
+    fn all_problems(
+        &self,
+        _: &Cancel,
+        on_problems: &mut OnProblems<'_>,
+    ) -> Result<(), EngineError> {
+        on_problems(Vec::new(), 0, 1);
+        on_problems(vec![problem(Path::new("/z.ts"))], 1, 1);
+        Ok(())
+    }
+
+    fn other_typescript(&self) -> Option<String> {
+        Some("5.9.3".to_owned())
+    }
+
+    fn confirm(&self, files: &[PathBuf], _: &Cancel) -> Result<Confirmation, EngineError> {
+        Ok(Confirmation {
+            files: files.to_vec(),
+            ..Confirmation::default()
+        })
+    }
+
     fn files_changed(&self, changes: &[FileChange]) -> Result<(), EngineError> {
         self.changes.lock().unwrap().extend_from_slice(changes);
         Ok(())
+    }
+}
+
+fn location(file: &Path, line: u32) -> Location {
+    Location {
+        file: file.to_owned(),
+        line,
+        column: 1,
+    }
+}
+
+fn problem(file: &Path) -> Problem {
+    Problem {
+        start: location(file, 1),
+        end_line: 1,
+        end_column: 2,
+        code: 2322,
+        message: "Wrong type.".to_owned(),
     }
 }
 
@@ -72,18 +149,24 @@ impl Project {
             root: self.root.clone(),
             endpoint: self.endpoint.clone(),
             idle_timeout,
+            trust_file: self.trust_file(),
         };
         thread::spawn(move || serve(options, move |_| Ok(Arc::new(engine) as _)).unwrap())
     }
 
+    pub fn trust_file(&self) -> PathBuf {
+        self.root.with_file_name("trust").join("project")
+    }
+
     pub fn connect(&self) -> Connection {
+        self.connect_or_launch(Box::new(|| Ok(())))
+    }
+
+    pub fn connect_or_launch(&self, launch: LaunchDaemon) -> Connection {
         let (sender, events) = mpsc::channel();
-        let client = Client::start(
-            self.endpoint.clone(),
-            "test",
-            Box::new(|| Ok(())),
-            move |event| drop(sender.send(event)),
-        );
+        let client = Client::start(self.endpoint.clone(), "test", launch, move |event| {
+            drop(sender.send(event))
+        });
         Connection { client, events }
     }
 }
