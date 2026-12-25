@@ -1,11 +1,11 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 use std::time::Duration;
 use std::{fs, io};
 
 use knockon_protocol::{ImpactPage, ImpactScope, Query, Response};
 
 use crate::connection::{Answer, Connection, RunningDaemon};
+use crate::edits::{Edited, refuse_edits};
 use crate::report::Report;
 use crate::symbols::{self, Symbol};
 
@@ -84,12 +84,14 @@ fn describe(answer: &Answer) -> String {
         if let Response::Impact(page) = response {
             total.usages.extend(page.usages.iter().cloned());
             total.problems.extend(page.problems.iter().cloned());
+            total.routes.extend(page.routes.iter().cloned());
             total.is_partial |= page.is_partial;
         }
     }
     let more = if total.is_partial { ", partial" } else { "" };
     let (usages, errors) = (total.usages.len(), total.problems.len());
-    format!("{usages} usages and {errors} errors{more}")
+    let routes = total.routes.len();
+    format!("{usages} usages, {errors} errors and {routes} routes{more}")
 }
 
 /// Asks for usages while a wide change is being followed.
@@ -113,46 +115,6 @@ fn look_up_meanwhile(
     drop(edited);
     report.time("Usages while impact runs", &times, Some(LOOKUP_MS));
     Ok(())
-}
-
-/// A file with other text, until this is dropped.
-struct Edited {
-    file: PathBuf,
-    before: Vec<u8>,
-}
-
-impl Edited {
-    fn new(file: &Path, text: &str) -> io::Result<Self> {
-        let before = fs::read(file)?;
-        let edited = Self {
-            file: file.to_owned(),
-            before,
-        };
-        fs::write(file, text)?;
-        Ok(edited)
-    }
-}
-
-impl Drop for Edited {
-    fn drop(&mut self) {
-        if let Err(error) = fs::write(&self.file, &self.before) {
-            eprintln!("can't put {} back: {error}", self.file.display());
-        }
-    }
-}
-
-// Someone's work must never be mixed with test edits.
-fn refuse_edits(project: &Path) -> io::Result<()> {
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(project)
-        .args(["status", "--porcelain"])
-        .output()?;
-    if status.status.success() && status.stdout.is_empty() {
-        return Ok(());
-    }
-    let reason = "this measurement edits files, so the project must have no changes of its own";
-    Err(io::Error::other(reason))
 }
 
 /// Gives a function one more parameter, or a type one more member.
