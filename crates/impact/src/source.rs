@@ -80,6 +80,18 @@ impl Source {
         found.position(|found| found.symbol.name == "constructor" && found.lines.contains(&line))
     }
 
+    /// Whether a class has members that no other object can have.
+    pub fn has_private_members(&self, index: usize) -> bool {
+        let mut lines = self.declarations[index].lines.clone();
+        lines.any(|line| {
+            let line = self.line(line).trim_start();
+            line.starts_with('#')
+                || line
+                    .split(|letter: char| !letter.is_alphanumeric())
+                    .any(|word| matches!(word, "private" | "protected"))
+        })
+    }
+
     pub fn parent(&self, index: usize) -> Option<usize> {
         let depth = self.declarations[index].symbol.depth;
         let mut before = self.declarations[..index].iter();

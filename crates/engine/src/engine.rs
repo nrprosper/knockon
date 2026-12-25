@@ -118,6 +118,24 @@ pub trait CodeEngine: Send + Sync {
         cancel: &Cancel,
     ) -> Result<Vec<Problem>, EngineError>;
 
+    /// Finds what uses each of these names in another version of the code, themselves included.
+    /// Only the projects that hold one of the last files are searched.
+    fn usages_in(
+        &self,
+        version: &Version,
+        places: &[Position],
+        among: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Location>>, EngineError>;
+
+    /// Tells the whole type of each name in another version of the code.
+    fn types_in(
+        &self,
+        version: &Version,
+        places: &[Position],
+        cancel: &Cancel,
+    ) -> Result<Vec<Option<String>>, EngineError>;
+
     /// Checks every project. This can take a while and a lot of memory.
     fn all_problems(
         &self,

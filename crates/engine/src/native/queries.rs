@@ -5,6 +5,7 @@ use knockon_protocol::{Confirmation, Location, Problem};
 use serde_json::{Value, json};
 
 use super::engine::{NativeEngine, count};
+use super::versions::project_of;
 use super::{answers, declarations, description, problems, symbols, uri};
 use crate::{
     Cancel, ChangeKind, CodeEngine, Declaration, EngineError, FileChange, FoundSymbols, OnProblems,
@@ -95,6 +96,25 @@ impl CodeEngine for NativeEngine {
         self.check_version(version, files, cancel)
     }
 
+    fn usages_in(
+        &self,
+        version: &Version,
+        places: &[Position],
+        among: &[PathBuf],
+        cancel: &Cancel,
+    ) -> Result<Vec<Vec<Location>>, EngineError> {
+        self.find_usages(version, places, among, cancel)
+    }
+
+    fn types_in(
+        &self,
+        version: &Version,
+        places: &[Position],
+        cancel: &Cancel,
+    ) -> Result<Vec<Option<String>>, EngineError> {
+        self.read_types(version, places, cancel)
+    }
+
     fn problems(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError> {
         if !problems::is_code(file) || !file.is_file() {
             return Ok(Vec::new());
@@ -148,24 +168,21 @@ impl CodeEngine for NativeEngine {
 impl NativeEngine {
     fn problems_of(&self, config: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError> {
         self.with_snapshot(config, |snapshot| {
-            self.diagnostics(snapshot, config, None, cancel)
+            let Some(project) = project_of(snapshot, config) else {
+                return Ok(Vec::new());
+            };
+            let names = json!({ "snapshot": snapshot["snapshot"], "project": project });
+            self.diagnostics(names, None, cancel)
         })
     }
 
     /// Asks for the errors of one project in a snapshot, or of only some of its files.
     pub(super) fn diagnostics(
         &self,
-        snapshot: &Value,
-        config: &Path,
+        mut params: Value,
         files: Option<&[PathBuf]>,
         cancel: &Cancel,
     ) -> Result<Vec<Problem>, EngineError> {
-        let project = answers::items(&snapshot["projects"])
-            .find(|project| project["configFileName"].as_str() == config.to_str());
-        let Some(project) = project else {
-            return Ok(Vec::new());
-        };
-        let mut params = json!({ "snapshot": snapshot["snapshot"], "project": project["handle"] });
         if let Some(files) = files {
             params["files"] = json!(files);
         }

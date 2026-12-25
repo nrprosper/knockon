@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use knockon_engine::{Cancel, CodeEngine, EngineError, Version};
 use knockon_git::{Edits, Replaced};
-use knockon_protocol::Problem;
+use knockon_protocol::{Location, Problem};
 
 use crate::lines::forward;
 
@@ -11,9 +11,9 @@ use crate::lines::forward;
 pub struct Checker<'a> {
     engine: &'a dyn CodeEngine,
     cancel: &'a Cancel,
-    before: Version,
+    before: &'a Version,
     /// Set when the code to check isn't what is on disk.
-    now: Option<Version>,
+    now: Option<&'a Version>,
     moves: HashMap<PathBuf, Move>,
 }
 
@@ -29,8 +29,8 @@ impl<'a> Checker<'a> {
         cancel: &'a Cancel,
         root: &Path,
         edits: &Edits,
-        before: Version,
-        now: Option<Version>,
+        before: &'a Version,
+        now: Option<&'a Version>,
     ) -> Self {
         let moves = edits.files.iter().map(|edit| {
             let old_path = edit.old_path.as_ref().map(|path| root.join(path));
@@ -48,7 +48,7 @@ impl<'a> Checker<'a> {
 
     /// Returns the errors that these files didn't have before the edits.
     pub fn new_problems(&self, files: &[PathBuf]) -> Result<Vec<Problem>, EngineError> {
-        let mut now = match &self.now {
+        let mut now = match self.now {
             Some(version) => self.engine.problems_in(version, files, self.cancel)?,
             None => {
                 let mut found = Vec::new();
@@ -73,7 +73,7 @@ impl<'a> Checker<'a> {
             return Ok(now);
         }
         let files: Vec<_> = old_paths.keys().cloned().collect();
-        let before = self.engine.problems_in(&self.before, &files, self.cancel)?;
+        let before = self.engine.problems_in(self.before, &files, self.cancel)?;
         let before = before.into_iter().filter_map(|mut problem| {
             problem
                 .start
@@ -107,6 +107,17 @@ impl<'a> Checker<'a> {
                 !take(&is_same)
             })
             .collect()
+    }
+
+    /// Follows a place of the old version, unless its line was edited.
+    pub fn follow(&self, mut old: Location) -> Option<Location> {
+        let mut moves = self.moves.iter();
+        let found = moves.find(|(_, moved)| moved.old_path.as_ref() == Some(&old.file));
+        if let Some((file, moved)) = found {
+            old.line = forward(&moved.replaced, old.line)?;
+            old.file.clone_from(file);
+        }
+        old.file.is_file().then_some(old)
     }
 
     fn forward(&self, file: &Path, line: u32) -> Option<u32> {

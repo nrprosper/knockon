@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use knockon_engine::{Cancel, CodeEngine, Declaration, Role, Version};
+use knockon_engine::{Cancel, CodeEngine, Declaration, Position, Role, Version};
 
-use crate::support::{copy, labels, root, start_in};
+use crate::support::{copy, expected, labels, position_of, root, short, start_in, strings};
 
 fn named<'a>(found: &'a [Declaration], name: &str) -> &'a Declaration {
     let mut found = found.iter();
@@ -89,4 +89,84 @@ fn another_version_has_its_own_errors_and_touches_nothing() {
     let found = check(&version);
     assert!(found[0].ends_with("users.ts:3 TS2307"), "{found:?}");
     assert_eq!(fs::read_to_string(&entity).unwrap(), text);
+}
+
+#[test]
+fn labelled_usages_are_found_in_another_version() {
+    let engine = start_in(&root());
+    for label in expected("usages") {
+        let name = label["symbol"].as_str().unwrap();
+        let declaration = label["declaration"].as_str().unwrap();
+        let mut place = position_of(name, declaration);
+        // Nothing on disk has these lines, and wide letters count as two.
+        let text = fs::read_to_string(&place.file).unwrap();
+        let version = Version {
+            texts: HashMap::from([(place.file.clone(), format!("/* 😀 */\n\n{text}"))]),
+            ..Version::default()
+        };
+        place.line += 2;
+        let among = [place.file.clone()];
+        let found = engine.usages_in(&version, &[place.clone()], &among, &Cancel::default());
+        let places = found.unwrap().remove(0).into_iter().map(|mut usage| {
+            usage.line -= if usage.file == place.file { 2 } else { 0 };
+            short(&root(), &usage)
+        });
+        let mut found: Vec<_> = places.collect();
+        found.sort();
+        found.dedup();
+        let mut wanted = strings(&label["usages"]);
+        wanted.push(declaration.to_owned());
+        wanted.sort();
+        assert_eq!(found, wanted, "{name}");
+    }
+}
+
+#[test]
+fn types_differ_between_versions() {
+    let root = copy("old-types");
+    let engine = start_in(&root);
+    let file = root.join("src/common/money.ts");
+    let place = Position {
+        file: file.clone(),
+        line: 1,
+        column: 17,
+    };
+    let text = fs::read_to_string(&file).unwrap();
+    let types = |text: String| {
+        let version = Version {
+            texts: HashMap::from([(file.clone(), text)]),
+            ..Version::default()
+        };
+        let found = engine.types_in(&version, &[place.clone()], &Cancel::default());
+        found.unwrap().remove(0).unwrap()
+    };
+    let now = "(amount: number, currency?: string) => string";
+    assert_eq!(types(text.clone()), now);
+    assert_eq!(types(text.replace("return `", "return `is ")), now);
+    let changed = types(text.replace("'RWF'): string", "1)"));
+    assert_eq!(changed, "(amount: number, currency?: number) => string");
+}
+
+#[test]
+fn a_version_that_only_differs_elsewhere_keeps_old_errors() {
+    let root = copy("elsewhere");
+    for (folder, text) in [
+        ("one", "export const a = 1;\n"),
+        ("two", "export const b: string = 1;\n"),
+    ] {
+        fs::create_dir_all(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join("tsconfig.json"), "{}").unwrap();
+        fs::write(root.join(folder).join("index.ts"), text).unwrap();
+    }
+    let engine = start_in(&root);
+    let version = Version {
+        texts: HashMap::from([(
+            root.join("one/index.ts"),
+            "export const a = 2;\n".to_owned(),
+        )]),
+        ..Version::default()
+    };
+    let files = [root.join("two/index.ts")];
+    let found = engine.problems_in(&version, &files, &Cancel::default());
+    assert_eq!(labels(&root, &found.unwrap()), ["two/index.ts:1 TS2322"]);
 }

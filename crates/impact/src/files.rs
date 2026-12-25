@@ -13,15 +13,12 @@ pub fn is_code(file: &Path) -> bool {
     extension.is_some_and(|extension| CODE.contains(&extension))
 }
 
-/// Files that may break although nothing in them uses a symbol that still exists.
-pub fn that_mention(
+/// Files that import one that was moved, deleted or only passes on what others declare.
+pub fn importers(
     repository: &Repository,
-    gone: &BTreeSet<String>,
     edits: &Edits,
     files: &[EditedFile],
 ) -> Result<Vec<PathBuf>, GitError> {
-    let gone: Vec<_> = gone.iter().cloned().collect();
-    let mut found = repository.files_with_words(&gone)?;
     let mut imports = Vec::new();
     for (edit, file) in edits.files.iter().zip(files) {
         let old_path = edit.old_path.as_deref();
@@ -30,12 +27,23 @@ pub fn that_mention(
             imports.extend(ways_to_import(repository.root(), path));
         }
     }
-    found.extend(repository.files_with_texts(&imports)?);
-    found.retain(|file| is_code(file));
-    Ok(found
-        .into_iter()
-        .map(|file| repository.root().join(file))
-        .collect())
+    let found = repository.files_with_texts(&imports)?;
+    Ok(code_in(repository, found))
+}
+
+/// Files in which some words appear, whatever they mean there.
+pub fn that_mention(
+    repository: &Repository,
+    words: &BTreeSet<String>,
+) -> Result<Vec<PathBuf>, GitError> {
+    let words: Vec<_> = words.iter().cloned().collect();
+    let found = repository.files_with_words(&words)?;
+    Ok(code_in(repository, found))
+}
+
+fn code_in(repository: &Repository, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let code = files.into_iter().filter(|file| is_code(file));
+    code.map(|file| repository.root().join(file)).collect()
 }
 
 // Such as an edited `export * from './users'`, or a default export without a name.

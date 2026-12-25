@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 
-use knockon_engine::{Position, Role};
+use knockon_engine::{Declaration, Position, Role};
 use knockon_git::Replaced;
 use knockon_protocol::{AffectedTest, ChangedSymbol, EditKind, Location, SymbolKind};
 
@@ -29,12 +29,22 @@ pub struct Change {
     /// Where to ask for usages. A removed symbol has no such place.
     pub position: Option<Position>,
     /// The type it belongs to, when the shape of that type changed.
-    pub holder: Option<Position>,
+    pub holder: Option<Holder>,
+    /// The same name before and now, when only its type can matter to others.
+    pub types: Option<[Position; 2]>,
     /// Its lines in the new version.
     pub file: PathBuf,
     pub lines: Range<u32>,
-    /// Names that are gone. Code that still says them can break.
-    pub gone: Vec<String>,
+    /// Names that are gone, and where they were. Code that still says them can break.
+    pub gone: Vec<Position>,
+    pub gone_names: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct Holder {
+    pub position: Position,
+    /// Only the class itself makes such objects, so a new member can't be missing elsewhere.
+    pub is_closed: bool,
 }
 
 #[derive(Debug, Default)]
@@ -74,7 +84,10 @@ impl EditedFile {
                 .any(|above| !old_keys.contains(&new_keys[above]));
             if !is_part {
                 let mut change = self.change(new, index, edit, &disk, &new_keys);
-                change.gone = self.old_names(old, new, &new_keys[index], &old_keys);
+                let before = old_keys.iter().position(|key| *key == new_keys[index]);
+                if let Some(before) = before {
+                    self.compare(&mut change, (old, before), (new, index));
+                }
                 found.symbols.push(change);
             }
         }
@@ -92,7 +105,7 @@ impl EditedFile {
                 // Only lines were taken out of it, so nothing new points to it.
                 Some(at) if !found.symbols.iter().any(|known| known.is(new, at)) => {
                     let mut change = self.change(new, at, EditKind::Changed, &disk, &new_keys);
-                    change.gone = self.old_names(old, new, key, &old_keys);
+                    self.compare(&mut change, (old, index), (new, at));
                     found.symbols.push(change);
                 }
                 Some(_) => {}
@@ -114,6 +127,12 @@ impl EditedFile {
         let position = disk.position(&keys[index]);
         let changes_shape = edit != EditKind::Changed || symbol.kind == SymbolKind::Property;
         let holder = new.parent(index).filter(|_| changes_shape);
+        let holder = holder.and_then(|holder| {
+            Some(Holder {
+                position: disk.position(&keys[holder])?,
+                is_closed: edit == EditKind::Added && new.has_private_members(holder),
+            })
+        });
         let location = position.as_ref().map_or_else(
             || Location {
                 file: self.path.clone(),
@@ -136,10 +155,12 @@ impl EditedFile {
                 location,
             },
             position,
-            holder: holder.and_then(|holder| disk.position(&keys[holder])),
+            holder,
+            types: None,
             file: self.path.clone(),
             lines: declaration.lines.clone(),
             gone: Vec::new(),
+            gone_names: Vec::new(),
         }
     }
 
@@ -150,8 +171,18 @@ impl EditedFile {
             _ => self.path.clone(),
         };
         let line = nearest(&self.unstaged, nearest(&self.replaced, symbol.line));
-        let mut gone = vec![symbol.name.clone()];
-        gone.retain(|name| name != "constructor" && is_name(name));
+        let mut names = vec![symbol.name.clone()];
+        names.retain(|name| name != "constructor" && is_name(name));
+        let gone = names
+            .iter()
+            .map(|_| self.before(symbol.line, symbol.column));
+        let gone = gone.collect();
+        let holder = old.parent(index).and_then(|holder| {
+            Some(Holder {
+                position: disk.position(&keys[holder])?,
+                is_closed: false,
+            })
+        });
         Change {
             symbol: ChangedSymbol {
                 id: 0,
@@ -166,46 +197,81 @@ impl EditedFile {
                 },
             },
             position: None,
-            holder: old
-                .parent(index)
-                .and_then(|holder| disk.position(&keys[holder])),
+            holder,
+            types: None,
             file: self.path.clone(),
             lines: 0..0,
             gone,
+            gone_names: names,
         }
     }
 
-    // The members of a type or an object, and the parameters of a constructor, are only lines here.
-    fn old_names(&self, old: &Source, new: &Source, key: &str, old_keys: &[String]) -> Vec<String> {
-        let Some(index) = old_keys.iter().position(|found| found == key) else {
-            return Vec::new();
-        };
-        let declaration = &old.declarations[index];
-        let has_hidden_members = matches!(
-            declaration.symbol.kind,
-            SymbolKind::Type | SymbolKind::Property | SymbolKind::Variable
-        ) || declaration.symbol.name == "constructor";
-        if !has_hidden_members {
-            return Vec::new();
+    fn before(&self, line: u32, column: u32) -> Position {
+        Position {
+            file: self.old_path.clone().unwrap_or_else(|| self.path.clone()),
+            line,
+            column,
         }
-        let inside = |replaced: &&Replaced| {
-            replaced.old.start < declaration.lines.end && declaration.lines.start < replaced.old.end
+    }
+
+    /// Finds out what is different about a symbol that exists in both versions.
+    fn compare(&self, change: &mut Change, was: (&Source, usize), is: (&Source, usize)) {
+        let ((old, before), (new, now)) = (was, is);
+        let (before, now) = (&old.declarations[before], &new.declarations[now]);
+        let is_value = !matches!(
+            now.symbol.kind,
+            SymbolKind::Class | SymbolKind::Interface | SymbolKind::Enum | SymbolKind::Type
+        ) && now.symbol.name != "constructor";
+        // `private` and `readonly` aren't part of a type, but others notice them.
+        let modifiers = |source: &Source, declaration: &Declaration| {
+            let line = source.line(declaration.symbol.line).trim_start();
+            let end = line.find(&declaration.symbol.name).unwrap_or(line.len());
+            line[..end].to_owned()
         };
-        let mut gone = Vec::new();
-        for replaced in self.replaced.iter().filter(inside) {
+        if is_value && modifiers(old, before) == modifiers(new, now) {
+            let place = Position {
+                file: self.path.clone(),
+                line: now.symbol.line,
+                column: now.symbol.column,
+            };
+            change.types = Some([self.before(before.symbol.line, before.symbol.column), place]);
+        }
+        self.find_gone_members(change, before, old, new);
+    }
+
+    // The members of a type or an object, and the parameters of a constructor, are only lines here.
+    fn find_gone_members(
+        &self,
+        change: &mut Change,
+        before: &Declaration,
+        old: &Source,
+        new: &Source,
+    ) {
+        let has_hidden_members = matches!(
+            before.symbol.kind,
+            SymbolKind::Type | SymbolKind::Property | SymbolKind::Variable
+        ) || before.symbol.name == "constructor";
+        if !has_hidden_members {
+            return;
+        }
+        for replaced in &self.replaced {
             let kept: Vec<_> = replaced
                 .new
                 .clone()
-                .map(|line| member(new.line(line)))
+                .map(|line| member(new.line(line)).1)
                 .collect();
-            for line in replaced.old.clone() {
-                let name = member(old.line(line));
+            let inside = replaced
+                .old
+                .clone()
+                .filter(|line| before.lines.contains(line));
+            for line in inside {
+                let (column, name) = member(old.line(line));
                 if !name.is_empty() && !kept.contains(&name) {
-                    gone.push(name.to_owned());
+                    change.gone.push(self.before(line, column));
+                    change.gone_names.push(name.to_owned());
                 }
             }
         }
-        gone
     }
 
     fn test(&self, new: &Source, index: usize) -> Option<AffectedTest> {
@@ -292,16 +358,19 @@ fn touched(source: &Source, lines: &Range<u32>) -> BTreeSet<usize> {
         .collect()
 }
 
-// `  readonly email?: string;` starts with `email`.
-fn member(line: &str) -> &str {
-    let mut line = line.trim_start();
+// `  readonly email?: string;` has `email` at column 12.
+fn member(line: &str) -> (u32, &str) {
+    let mut rest = line.trim_start();
     for modifier in ["public ", "protected ", "private ", "readonly "] {
-        line = line.strip_prefix(modifier).unwrap_or(line);
+        rest = rest.strip_prefix(modifier).unwrap_or(rest);
     }
-    let end = line.find(|letter: char| !is_letter(letter));
-    let (name, rest) = line.split_at(end.unwrap_or(line.len()));
-    let is_member = rest.trim_start().starts_with([':', '?', '(', ',']);
-    if is_member { name } else { "" }
+    let start = line.len() - rest.len();
+    let end = rest.find(|letter: char| !is_letter(letter));
+    let (name, after) = rest.split_at(end.unwrap_or(rest.len()));
+    let is_member = after.trim_start().starts_with([':', '?', '(', ',']);
+    // Everything before the name is one byte wide.
+    let column = u32::try_from(start + 1).unwrap_or(1);
+    (column, if is_member { name } else { "" })
 }
 
 fn is_name(text: &str) -> bool {

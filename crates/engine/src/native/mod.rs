@@ -13,6 +13,7 @@ mod projects;
 mod queries;
 mod rpc;
 mod symbols;
+mod syntax;
 mod uri;
 mod versions;
 

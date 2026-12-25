@@ -196,7 +196,11 @@
         "added User.address",
         "removed User.email"
       ],
-      "usedAt": [],
+      "usedAt": [
+        "src/modules/orders/services/orders.ts:19",
+        "src/modules/users/services/users.ts:22",
+        "test/users.spec.ts:8"
+      ],
       "tests": [
         "OrdersService › charges the email of the user",
         "UsersService › finds a created user"

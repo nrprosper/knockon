@@ -19,19 +19,30 @@ pub struct Span {
     pub distance: u32,
 }
 
+/// What was found on the way from one change to everything that depends on it.
 #[derive(Debug, Default)]
-pub struct Reach {
+pub struct Walk {
     pub direct: Vec<Location>,
     pub spans: Vec<Span>,
     pub tests: Vec<AffectedTest>,
+    seen: HashSet<Location>,
+    seen_tests: HashSet<(PathBuf, u32)>,
+    waiting: VecDeque<(Location, u32)>,
 }
 
-#[derive(Default)]
-struct Walk {
-    reach: Reach,
-    seen: HashSet<Location>,
-    tests: HashSet<(PathBuf, u32)>,
-    waiting: VecDeque<(Location, u32)>,
+impl Walk {
+    pub fn join(&mut self, other: Self) {
+        self.direct.extend(other.direct);
+        self.spans.extend(other.spans);
+        let tests = other.tests.into_iter();
+        let new = tests.filter(|test| {
+            let place = (test.location.file.clone(), test.location.line);
+            self.seen_tests.insert(place)
+        });
+        self.tests.extend(new);
+        self.seen.extend(other.seen);
+        self.waiting.extend(other.waiting);
+    }
 }
 
 /// Follows usages from symbol to symbol. It remembers what it asked, because changes overlap.
@@ -59,34 +70,42 @@ impl<'a> Explorer<'a> {
         self.left == 0
     }
 
-    /// Finds everything that depends on a symbol, the closest first.
-    pub fn follow(&mut self, start: &Position) -> Result<Reach, EngineError> {
-        let start = location(start);
+    /// Finds what uses a symbol directly.
+    pub fn start(&mut self, symbol: &Position) -> Result<Walk, EngineError> {
+        let symbol = location(symbol);
         let mut walk = Walk::default();
-        walk.seen.insert(start.clone());
-        walk.waiting.push_back((start, 0));
-        self.finish(walk)
+        walk.seen.insert(symbol.clone());
+        walk.waiting.push_back((symbol, 0));
+        self.take_step(&mut walk)?;
+        Ok(walk)
     }
 
-    /// The same for places that depend on something that no longer exists.
-    pub fn follow_places(&mut self, places: &[Location]) -> Result<Reach, EngineError> {
+    /// The same for something that no longer exists, but was used in these places.
+    pub fn start_at(&mut self, places: &[Location]) -> Result<Walk, EngineError> {
         let mut walk = Walk::default();
         for place in places {
             self.visit(place, 0, &mut walk)?;
         }
-        self.finish(walk)
+        Ok(walk)
     }
 
-    fn finish(&mut self, mut walk: Walk) -> Result<Reach, EngineError> {
-        while let Some((symbol, distance)) = walk.waiting.pop_front() {
-            let Some(usages) = self.usages_of(&symbol)? else {
-                break;
-            };
-            for usage in usages.iter().filter(|usage| **usage != symbol) {
-                self.visit(usage, distance, &mut walk)?;
-            }
+    /// Follows a walk to its end, the closest symbols first.
+    pub fn finish(&mut self, walk: &mut Walk) -> Result<(), EngineError> {
+        while !walk.waiting.is_empty() && self.left > 0 {
+            self.take_step(walk)?;
         }
-        Ok(walk.reach)
+        Ok(())
+    }
+
+    fn take_step(&mut self, walk: &mut Walk) -> Result<(), EngineError> {
+        let Some((symbol, distance)) = walk.waiting.pop_front() else {
+            return Ok(());
+        };
+        let usages = self.usages_of(&symbol)?;
+        for usage in usages.iter().filter(|usage| **usage != symbol) {
+            self.visit(usage, distance, walk)?;
+        }
+        Ok(())
     }
 
     fn visit(
@@ -105,20 +124,20 @@ impl<'a> Explorer<'a> {
             (symbol.line, symbol.column) == (usage.line, usage.column)
         });
         if distance == 0 && !declares {
-            walk.reach.direct.push(usage.clone());
+            walk.direct.push(usage.clone());
         }
         let lines = around.map_or(usage.line..usage.line + 1, |index| {
             source.declarations[index].lines.clone()
         });
-        walk.reach.spans.push(Span {
+        walk.spans.push(Span {
             file: usage.file.clone(),
             lines,
             distance: distance + 1,
         });
         if let Some((index, name)) = source.test_around(usage.line) {
             let line = source.declarations[index].symbol.line;
-            if walk.tests.insert((usage.file.clone(), line)) {
-                walk.reach.tests.push(AffectedTest {
+            if walk.seen_tests.insert((usage.file.clone(), line)) {
+                walk.tests.push(AffectedTest {
                     change: None,
                     name,
                     location: Location {
@@ -136,15 +155,11 @@ impl<'a> Explorer<'a> {
         Ok(())
     }
 
-    /// Returns nothing when the limit is reached.
-    fn usages_of(&mut self, symbol: &Location) -> Result<Option<Rc<Vec<Location>>>, EngineError> {
+    fn usages_of(&mut self, symbol: &Location) -> Result<Rc<Vec<Location>>, EngineError> {
         if let Some(known) = self.usages.get(symbol) {
-            return Ok(Some(Rc::clone(known)));
+            return Ok(Rc::clone(known));
         }
-        if self.left == 0 {
-            return Ok(None);
-        }
-        self.left -= 1;
+        self.left = self.left.saturating_sub(1);
         let position = Position {
             file: symbol.file.clone(),
             line: symbol.line,
@@ -152,7 +167,7 @@ impl<'a> Explorer<'a> {
         };
         let found = Rc::new(self.engine.usages(&position, self.cancel)?);
         self.usages.insert(symbol.clone(), Rc::clone(&found));
-        Ok(Some(found))
+        Ok(found)
     }
 
     fn source_of(&mut self, file: &Path) -> Result<Rc<Source>, EngineError> {
