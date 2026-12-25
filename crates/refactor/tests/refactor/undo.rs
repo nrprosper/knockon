@@ -113,8 +113,9 @@ fn nothing_is_written_that_cant_be_undone() {
     // A folder in its place keeps the history from being saved.
     let blocked = sample.root.with_extension("new");
     fs::create_dir(&blocked).unwrap();
-    let reason = refused(sample.apply(&plan));
+    let result = sample.apply(&plan);
     fs::remove_dir(&blocked).unwrap();
+    let reason = refused(result);
     assert!(reason.contains("Undo can't be prepared"), "{reason}");
     assert_eq!(sample.files(), before);
 }
