@@ -44,6 +44,17 @@ pub struct Replaced {
     pub new: Range<u32>,
 }
 
+impl Replaced {
+    /// A file that wasn't there before.
+    pub(crate) fn all_new(text: &str) -> Self {
+        let lines = u32::try_from(text.lines().count()).unwrap_or(u32::MAX - 1);
+        Self {
+            old: 1..1,
+            new: 1..lines + 1,
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Entry {
     old: Blob,
@@ -168,13 +179,13 @@ impl Repository {
             })
     }
 
-    fn resolve(&self, name: &str) -> Option<String> {
+    pub(crate) fn resolve(&self, name: &str) -> Option<String> {
         let mut command = self.git(["rev-parse", "--verify", "--quiet", "--end-of-options"]);
         let found = text(&self.read(command.arg(name)).ok()?);
         Some(found.trim().to_owned()).filter(|hash| !hash.is_empty())
     }
 
-    fn untracked(&self) -> Result<Vec<PathBuf>, GitError> {
+    pub(crate) fn untracked(&self) -> Result<Vec<PathBuf>, GitError> {
         let output =
             self.read(&mut self.git(["ls-files", "--others", "--exclude-standard", "-z"]))?;
         let names = output.split(|byte| *byte == 0);
@@ -183,19 +194,15 @@ impl Repository {
 
     fn new_file(&self, path: PathBuf) -> Option<Edit> {
         let new = self.on_disk(&path)?;
-        let lines = u32::try_from(new.lines().count()).unwrap_or(u32::MAX - 1);
         Some(Edit {
             path,
+            replaced: vec![Replaced::all_new(&new)],
             new: Some(new),
-            replaced: vec![Replaced {
-                old: 1..1,
-                new: 1..lines + 1,
-            }],
             ..Edit::default()
         })
     }
 
-    fn on_disk(&self, file: &Path) -> Option<String> {
+    pub(crate) fn on_disk(&self, file: &Path) -> Option<String> {
         let file = self.root().join(file);
         Some(text(&std::fs::read(file).ok()?))
     }
@@ -280,7 +287,7 @@ fn blob(mode: &str, hash: &str) -> Blob {
     }
 }
 
-fn replaced_lines(diff: &Diff) -> HashMap<PathBuf, Vec<Replaced>> {
+pub(crate) fn replaced_lines(diff: &Diff) -> HashMap<PathBuf, Vec<Replaced>> {
     let mut found: HashMap<PathBuf, Vec<Replaced>> = HashMap::new();
     for hunk in &diff.hunks {
         let title = &diff.lines[hunk.lines.start];
