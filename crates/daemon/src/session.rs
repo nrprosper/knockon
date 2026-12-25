@@ -47,7 +47,7 @@ fn run(stream: UnixStream, shared: &Arc<Shared>, root: PathBuf) -> std::io::Resu
         },
     )?;
 
-    let id = shared.join(stream.try_clone()?, outgoing.clone());
+    let id = shared.join(version, stream.try_clone()?, outgoing.clone());
     thread::spawn(move || write_queued(&stream, &queued));
     let queries = Queries::new(Arc::clone(shared), outgoing);
     let result = answer(&mut incoming, &queries, shared);

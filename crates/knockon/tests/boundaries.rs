@@ -3,18 +3,26 @@ use std::process::Command;
 
 use serde_json::Value;
 
-const ALLOWED: [(&str, &[&str]); 7] = [
+const ALLOWED: [(&str, &[&str]); 8] = [
     ("knockon-protocol", &[]),
     ("knockon-engine", &["knockon-protocol"]),
     ("knockon-client", &["knockon-protocol"]),
-    ("knockon-daemon", &["knockon-engine", "knockon-protocol"]),
-    ("knockon-tui", &["knockon-client", "knockon-protocol"]),
+    ("knockon-git", &[]),
+    (
+        "knockon-daemon",
+        &["knockon-engine", "knockon-git", "knockon-protocol"],
+    ),
+    (
+        "knockon-tui",
+        &["knockon-client", "knockon-git", "knockon-protocol"],
+    ),
     (
         "knockon",
         &[
             "knockon-client",
             "knockon-daemon",
             "knockon-engine",
+            "knockon-git",
             "knockon-protocol",
             "knockon-tui",
         ],

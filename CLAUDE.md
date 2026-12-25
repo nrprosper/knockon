@@ -8,9 +8,10 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 |---|---|
 | `crates/protocol` | Messages, version, framing, socket location. No I/O |
 | `crates/engine` | The `CodeEngine` trait and the native TypeScript 7 adapter |
+| `crates/git` | Reads and changes Git through the `git` program. No other crate runs it |
 | `crates/daemon` | Socket server, sessions, lifecycle, file watching |
 | `crates/client` | Connects to the daemon and starts it. Shared by every front end |
-| `crates/tui` | The Ratatui interface |
+| `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, and `tests/` that drive it against real repositories |
 | `crates/knockon` | The binary, and the only place that wires crates together |
 | `tools/bench` | Measures the targets against the real binary |
 | `tools/engine-compare` | Compares the native and Node engines |
@@ -33,6 +34,7 @@ cargo build --workspace --release
 scripts/prepare-fixture.sh                    # the sample app as its own Git project
 target/release/knockon target/nest-sample     # try it
 target/release/knockon-bench ui target/nest-sample
+target/release/knockon-bench git target/nest-sample   # large diff, long history
 target/release/knockon-bench usages <git root>
 scripts/check-promises.sh                     # no network, no changed files
 pnpm --dir tools/engine-compare fixture       # both engines against the labels
@@ -54,6 +56,7 @@ pnpm --dir tools/engine-compare fixture       # both engines against the labels
 
 - Small files with one job. Names don't repeat their folder.
 - Comments are short one-liners, and only where the code can't explain itself.
+- Screens use shades, not borders. Colours come from `theme.rs` and always mean something.
 - Every check must be shown to fail when it should.
 - Conventional Commits with a scope, and no AI attribution.
 - PR descriptions end with every commit, one per paragraph. The changelog is built from them ([CONTRIBUTING.md](CONTRIBUTING.md)).

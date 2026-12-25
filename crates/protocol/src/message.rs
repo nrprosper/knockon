@@ -61,10 +61,15 @@ pub enum ServerMessage {
     Index {
         state: IndexState,
     },
+    /// Files or Git's own state changed. Since version 1.1.
+    WorkspaceChanged,
     Response {
         id: RequestId,
         response: Response,
     },
+    /// Something that only newer versions know. Clients skip it.
+    #[serde(other, skip_serializing)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

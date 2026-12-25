@@ -1,8 +1,196 @@
+use std::env;
+
 use ratatui::style::{Color, Modifier, Style};
 
-pub const TITLE: Style = Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD);
-pub const MUTED: Style = Style::new().fg(Color::DarkGray);
-pub const KEY: Style = Style::new().fg(Color::Yellow);
-pub const GOOD: Style = Style::new().fg(Color::Green);
-pub const BUSY: Style = Style::new().fg(Color::Yellow);
-pub const BAD: Style = Style::new().fg(Color::Red);
+/// Panels differ by shade instead of borders, and colour is kept for things with a meaning.
+#[derive(Clone, Copy, Debug)]
+pub struct Theme {
+    pub base: Style,
+    pub side: Style,
+    pub bar: Style,
+    pub dialog: Style,
+    /// The selected row where the keys go.
+    pub selected: Style,
+    /// The selected row of a list that isn't in use.
+    pub remembered: Style,
+    pub strong: Style,
+    pub muted: Style,
+    pub faint: Style,
+    pub accent: Style,
+    pub good: Style,
+    pub warn: Style,
+    pub bad: Style,
+    pub moved: Style,
+    pub added_line: Style,
+    pub removed_line: Style,
+}
+
+/// A colour, and the closest one in the 256 that older terminals have.
+type Shade = (u32, u8);
+
+struct Palette {
+    base: Shade,
+    side: Shade,
+    bar: Shade,
+    selected: Shade,
+    remembered: Shade,
+    text: Shade,
+    strong: Shade,
+    muted: Shade,
+    faint: Shade,
+    accent: Shade,
+    good: Shade,
+    warn: Shade,
+    bad: Shade,
+    moved: Shade,
+    added_line: Shade,
+    removed_line: Shade,
+}
+
+const DARK: Palette = Palette {
+    base: (0x1b1b1e, 234),
+    side: (0x232327, 235),
+    bar: (0x2c2c31, 236),
+    selected: (0x42424a, 239),
+    remembered: (0x313137, 237),
+    text: (0xd6d6da, 252),
+    strong: (0xf4f4f6, 231),
+    muted: (0x92929b, 246),
+    faint: (0x5e5e67, 241),
+    accent: (0x7fabea, 110),
+    good: (0x8fca93, 114),
+    warn: (0xe6b562, 179),
+    bad: (0xe67f74, 174),
+    moved: (0xb99fdc, 140),
+    added_line: (0x1e3025, 22),
+    removed_line: (0x3b2426, 52),
+};
+
+const LIGHT: Palette = Palette {
+    base: (0xfcfcfb, 231),
+    side: (0xf3f3f1, 255),
+    bar: (0xe8e8e5, 254),
+    selected: (0xcfcfcb, 251),
+    remembered: (0xdededb, 253),
+    text: (0x2b2b2f, 235),
+    strong: (0x000000, 16),
+    muted: (0x67676d, 242),
+    faint: (0xa3a3a8, 247),
+    accent: (0x2b5fb3, 25),
+    good: (0x26702f, 28),
+    warn: (0x8f5b00, 94),
+    bad: (0xb3342a, 124),
+    moved: (0x764ba3, 97),
+    added_line: (0xdcf1df, 194),
+    removed_line: (0xfae0dd, 224),
+};
+
+impl Theme {
+    /// `KNOCKON_THEME` decides, then what the terminal says about its background.
+    pub fn from_environment() -> Self {
+        let read = |name| env::var(name).unwrap_or_default();
+        let has_all_colours = matches!(read("COLORTERM").as_str(), "truecolor" | "24bit");
+        let is_light = is_light(&read("KNOCKON_THEME"), &read("COLORFGBG"));
+        Self::new(if is_light { &LIGHT } else { &DARK }, has_all_colours)
+    }
+
+    fn new(palette: &Palette, has_all_colours: bool) -> Self {
+        let color = |(rgb, index): Shade| {
+            if has_all_colours {
+                Color::from_u32(rgb)
+            } else {
+                Color::Indexed(index)
+            }
+        };
+        let front = |shade| Style::new().fg(color(shade));
+        let back = |shade| Style::new().bg(color(shade));
+        let panel = |shade| back(shade).fg(color(palette.text));
+        Self {
+            base: panel(palette.base),
+            side: panel(palette.side),
+            bar: panel(palette.bar),
+            dialog: panel(palette.bar),
+            selected: back(palette.selected),
+            remembered: back(palette.remembered),
+            strong: front(palette.strong).add_modifier(Modifier::BOLD),
+            muted: front(palette.muted),
+            faint: front(palette.faint),
+            accent: front(palette.accent),
+            good: front(palette.good),
+            warn: front(palette.warn),
+            bad: front(palette.bad),
+            moved: front(palette.moved),
+            added_line: back(palette.added_line),
+            removed_line: back(palette.removed_line),
+        }
+    }
+}
+
+// COLORFGBG looks like `15;0`, and its last number is the background.
+fn is_light(wanted: &str, terminal: &str) -> bool {
+    match wanted {
+        "light" => true,
+        "dark" => false,
+        _ => matches!(terminal.rsplit(';').next(), Some("7" | "15")),
+    }
+}
+
+#[cfg(test)]
+pub fn for_tests() -> Theme {
+    Theme::new(&DARK, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_users_choice_wins_over_the_terminal() {
+        assert!(is_light("", "0;15"));
+        assert!(!is_light("", "15;0"));
+        assert!(!is_light("", ""));
+        assert!(!is_light("dark", "0;15"));
+        assert!(is_light("light", "15;0"));
+    }
+
+    // The common accessibility rule: text needs a contrast of at least 4.5.
+    #[test]
+    fn text_is_readable_on_every_panel() {
+        for palette in [&DARK, &LIGHT] {
+            for panel in [palette.base, palette.side, palette.bar] {
+                for text in [
+                    palette.text,
+                    palette.muted,
+                    palette.accent,
+                    palette.good,
+                    palette.warn,
+                    palette.bad,
+                    palette.moved,
+                ] {
+                    let contrast = contrast(panel.0, text.0);
+                    assert!(contrast >= 4.5, "{:x} on {:x}: {contrast}", text.0, panel.0);
+                }
+            }
+            for row in [palette.selected, palette.added_line, palette.removed_line] {
+                assert!(contrast(row.0, palette.text.0) >= 4.5);
+            }
+        }
+    }
+
+    fn contrast(one: u32, other: u32) -> f64 {
+        let (one, other) = (brightness(one), brightness(other));
+        (one.max(other) + 0.05) / (one.min(other) + 0.05)
+    }
+
+    fn brightness(color: u32) -> f64 {
+        let part = |shift: u32| {
+            let value = f64::from((color >> shift) & 0xff) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+    }
+}

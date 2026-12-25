@@ -1,17 +1,28 @@
 use std::io::{self, stdout};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::path::Path;
+use std::process::{self, Command, Stdio};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use knockon_client::{Client, ClientEvent};
+use knockon_git::Repository;
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event};
+use ratatui::crossterm::event::{
+    DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
+};
 use ratatui::crossterm::execute;
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 
-use crate::app::App;
+use crate::app::{App, Message};
+use crate::editor::{Editor, missing_editor};
+use crate::effect::Effect;
 use crate::event::AppEvent;
-use crate::view;
+use crate::input::{Keyboard, is_terminal_gone};
+use crate::jobs::Jobs;
+use crate::theme::Theme;
+use crate::{text, view};
 
 // Daemon messages can arrive in floods. Key presses skip this wait.
 const DAEMON_REDRAW_EVERY: Duration = Duration::from_millis(33);
@@ -19,79 +30,183 @@ const DAEMON_REDRAW_EVERY: Duration = Duration::from_millis(33);
 type OnClientEvent = Box<dyn Fn(ClientEvent) + Send>;
 
 /// Runs the interface until the user quits. `connect` is called after the first frame.
-pub fn run(project: String, connect: impl FnOnce(OnClientEvent) -> Client) -> io::Result<()> {
-    let mut terminal = ratatui::try_init()?;
-    let result = show(&mut terminal, project, connect);
-    ratatui::try_restore()?;
+pub fn run(root: &Path, connect: impl FnOnce(OnClientEvent) -> Client) -> io::Result<()> {
+    let mut terminal = open_terminal()?;
+    let result = show(&mut terminal, root, connect);
+    // There is nothing left to restore then, and libraries crash when they try.
+    if is_terminal_gone() {
+        process::exit(1);
+    }
+    close_terminal()?;
     result
+}
+
+fn open_terminal() -> io::Result<DefaultTerminal> {
+    let terminal = ratatui::try_init()?;
+    execute!(stdout(), EnableFocusChange, EnableBracketedPaste)?;
+    Ok(terminal)
+}
+
+fn close_terminal() -> io::Result<()> {
+    execute!(stdout(), DisableBracketedPaste, DisableFocusChange)?;
+    ratatui::try_restore()
+}
+
+struct Runner<'a> {
+    terminal: &'a mut DefaultTerminal,
+    app: App,
+    theme: Theme,
+    repository: Repository,
+    jobs: Jobs,
+    keyboard: Arc<Keyboard>,
 }
 
 fn show(
     terminal: &mut DefaultTerminal,
-    project: String,
+    root: &Path,
     connect: impl FnOnce(OnClientEvent) -> Client,
 ) -> io::Result<()> {
-    let mut app = App::new(project);
-    draw(terminal, &app)?;
+    let name = root.file_name().unwrap_or(root.as_os_str());
+    let mut app = App::new(name.to_string_lossy().into_owned(), text::now);
+    let theme = Theme::from_environment();
+    draw(terminal, &mut app, &theme)?;
 
     let (sender, events) = mpsc::channel();
-    let from_daemon = sender.clone();
-    let _client = connect(Box::new(move |event| {
-        let _ = from_daemon.send(AppEvent::Daemon(event));
-    }));
-    thread::spawn(move || read_input(&sender));
-
-    let mut drawn = Instant::now();
-    while !app.should_quit {
-        if !update(&mut app, &events, drawn) {
-            break;
-        }
-        draw(terminal, &app)?;
-        drawn = Instant::now();
-    }
-    Ok(())
-}
-
-/// Applies events until it is time to redraw. Returns false when nothing can arrive any more.
-fn update(app: &mut App, events: &Receiver<AppEvent>, drawn: Instant) -> bool {
-    let Ok(mut event) = events.recv() else {
-        return false;
+    let repository = Repository::new(root.to_owned());
+    let mut runner = Runner {
+        terminal,
+        app,
+        theme,
+        jobs: Jobs::start(&repository, &sender),
+        repository,
+        keyboard: Keyboard::start(sender.clone()),
     };
-    loop {
-        let from_user = event.is_from_user();
-        app.handle(event);
-        if from_user {
-            return true;
-        }
-        let wait = DAEMON_REDRAW_EVERY.saturating_sub(drawn.elapsed());
-        event = match events.recv_timeout(wait) {
-            Ok(next) if !wait.is_zero() => next,
-            Ok(next) => {
-                app.handle(next);
-                return true;
+    let first = runner.app.refresh();
+    runner.perform(first)?;
+    let _client = connect(Box::new(move |event| {
+        let _ = sender.send(AppEvent::Daemon(event));
+    }));
+    runner.run(&events)
+}
+
+impl Runner<'_> {
+    fn run(&mut self, events: &Receiver<AppEvent>) -> io::Result<()> {
+        let mut drawn = Instant::now();
+        while !self.app.should_quit {
+            if !self.update(events, drawn)? {
+                break;
             }
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return true,
-        };
+            draw(self.terminal, &mut self.app, &self.theme)?;
+            drawn = Instant::now();
+        }
+        Ok(())
     }
-}
 
-fn draw(terminal: &mut DefaultTerminal, app: &App) -> io::Result<()> {
-    execute!(stdout(), BeginSynchronizedUpdate)?;
-    terminal.draw(|frame| view::draw(frame, app))?;
-    execute!(stdout(), EndSynchronizedUpdate)
-}
-
-fn read_input(sender: &Sender<AppEvent>) {
-    loop {
-        let event = match event::read() {
-            Ok(Event::Key(key)) => AppEvent::Key(key),
-            Ok(Event::Resize(..)) => AppEvent::Resize,
-            Ok(_) => continue,
-            Err(_) => AppEvent::InputClosed,
+    /// Applies events until it is time to redraw. Returns false when nothing can arrive any more.
+    fn update(&mut self, events: &Receiver<AppEvent>, drawn: Instant) -> io::Result<bool> {
+        let Ok(mut event) = events.recv() else {
+            return Ok(false);
         };
-        let closed = matches!(event, AppEvent::InputClosed);
-        if sender.send(event).is_err() || closed {
-            return;
+        loop {
+            let is_urgent = event.is_urgent();
+            let effects = self.app.handle(event);
+            self.perform(effects)?;
+            let wait = DAEMON_REDRAW_EVERY.saturating_sub(drawn.elapsed());
+            if is_urgent || wait.is_zero() {
+                return Ok(true);
+            }
+            event = match events.recv_timeout(wait) {
+                Ok(next) => next,
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                    return Ok(true);
+                }
+            };
         }
     }
+
+    fn perform(&mut self, effects: Vec<Effect>) -> io::Result<()> {
+        for effect in effects {
+            match effect {
+                Effect::Look(look) => self.jobs.look(look),
+                Effect::Act(action) => self.jobs.act(action),
+                Effect::Edit { file, line } => self.edit(&file, line)?,
+                Effect::CommitInEditor(message) => {
+                    let mut commit = self.repository.interactive();
+                    commit.args(["commit", "--edit", "--message", &message]);
+                    if message.trim().is_empty() {
+                        commit = self.repository.interactive();
+                        commit.arg("commit");
+                    }
+                    self.lend_terminal(commit, true)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn edit(&mut self, file: &Path, line: u32) -> io::Result<()> {
+        let path = self.repository.root().join(file);
+        if !path.is_file() {
+            let text = format!("{} isn't on disk any more", file.display());
+            self.app.message = Some(Message::Problem(text));
+            return Ok(());
+        }
+        let Some(editor) = Editor::from_environment() else {
+            self.app.message = Some(Message::Problem(missing_editor().to_string()));
+            return Ok(());
+        };
+        let mut command = editor.command(&path, line);
+        command.current_dir(self.repository.root());
+        if editor.needs_terminal() {
+            return self.lend_terminal(command, false);
+        }
+        self.open_alongside(command);
+        Ok(())
+    }
+
+    fn open_alongside(&mut self, mut command: Command) {
+        command.stdin(Stdio::null());
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+        match command.spawn() {
+            // Waiting for it keeps a closed editor from staying behind as a zombie.
+            Ok(mut child) => drop(thread::spawn(move || child.wait())),
+            Err(error) => self.app.message = Some(problem(&command, &error)),
+        }
+    }
+
+    /// Gives the whole terminal to another program until it exits.
+    fn lend_terminal(&mut self, mut command: Command, explains_failure: bool) -> io::Result<()> {
+        close_terminal()?;
+        let result = self.keyboard.lend(|| {
+            let status = command.status()?;
+            // A hook's reason would vanish with the program's output.
+            if explains_failure && !status.success() {
+                println!("\nPress enter to go back to knockon.");
+                io::stdin().read_line(&mut String::new())?;
+            }
+            Ok(())
+        });
+        *self.terminal = open_terminal()?;
+        if let Err(error) = result {
+            self.app.message = Some(problem(&command, &error));
+        }
+        let effects = self.app.refresh();
+        for effect in effects {
+            if let Effect::Look(look) = effect {
+                self.jobs.look(look);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn problem(command: &Command, error: &io::Error) -> Message {
+    let program = command.get_program().display();
+    Message::Problem(format!("Can't start {program}: {error}"))
+}
+
+fn draw(terminal: &mut DefaultTerminal, app: &mut App, theme: &Theme) -> io::Result<()> {
+    execute!(stdout(), BeginSynchronizedUpdate)?;
+    terminal.draw(|frame| view::draw(frame, app, theme))?;
+    execute!(stdout(), EndSynchronizedUpdate)
 }

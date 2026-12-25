@@ -4,14 +4,16 @@
 
 knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to code intelligence: change a method, and it shows who uses it, which types no longer fit and which tests are affected. It is keyboard-driven and has no text editor of its own, so files open in yours.
 
-> **Status: early development.** Today it has an engine, a background daemon and an empty interface. The features below arrive one phase at a time.
+![Changed files on the left, and the diff of the selected one on the right](docs/images/changes.png)
+
+> **Status: early development.** Today it is a fast Git interface with a TypeScript engine warming up behind it. The features that connect the two arrive one phase at a time.
 
 ## Roadmap
 
 | Phase | What you get | Status |
 |---|---|---|
-| 0. Spike | Daemon, protocol, empty interface, engine choice, benchmarks | In review |
-| 1. Git | Changed files, diffs, stage, commit, log, branches, blame | Planned |
+| 0. Spike | Daemon, protocol, empty interface, engine choice, benchmarks | Done |
+| 1. Git | Changed files, diffs, stage, commit, log, branches, blame | In review |
 | 2. Intelligence | File and symbol search, definition, usages, diagnostics | Planned |
 | 3. Impact | Usages, new type errors and affected tests for each change | Planned |
 | 4. NestJS | Module graph, DI providers, routes, guards | Planned |
@@ -27,7 +29,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 
 ## Try it
 
-There are no releases yet, so build it from source. You need Linux on x86-64, Git, [rustup](https://rustup.rs) and a C compiler.
+Releases don't include a ready-made program yet, so build it from source. You need Linux on x86-64, Git, [rustup](https://rustup.rs) and a C compiler.
 
 ```sh
 git clone https://github.com/nrprosper/knockon && cd knockon
@@ -38,9 +40,22 @@ target/release/knockon ~/code/my-nest-app
 
 | Key | Action |
 |---|---|
-| `?` | Show or hide help |
-| `Esc` | Close help |
-| `q` | Quit |
+| `1` `2` `3` | Changes, history, branches |
+| `j` `k`, arrows, `g` `G` | Move, first, last |
+| `Tab` | Between the list and the diff |
+| `n` `p` | Next and previous change in a diff |
+| `Space` | Stage or unstage a file, a section or one hunk |
+| `a` `u` | Stage all, unstage all |
+| `c` `C` | Commit here, or write the message in your editor |
+| `e` | Open the file in your editor, at that line |
+| `b` | Who changed each line |
+| `Enter` | Open a commit, or switch branch after a preview |
+| `N` | New branch, from the branches screen |
+| `?` `r` `q` | All keys, refresh, quit |
+
+**Your editor** comes from `$VISUAL`, then `$EDITOR`. Terminal editors such as Neovim, Helix and nano take over the screen until you close them. VS Code, Cursor, Zed, Sublime Text and the JetBrains editors open beside it.
+
+**Colours** follow your terminal when it says whether it is light or dark. To choose, set `KNOCKON_THEME` to `light` or `dark`.
 
 The first run starts a background daemon for the project. It stays warm for 30 minutes after you quit, so opening the project again is quick. To change that, set `KNOCKON_IDLE_MINUTES`.
 

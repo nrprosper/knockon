@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use knockon_engine::CodeEngine;
-use knockon_protocol::{IndexState, ServerMessage};
+use knockon_protocol::{IndexState, ProtocolVersion, ServerMessage};
 
 type SessionId = u64;
 
@@ -25,6 +25,7 @@ struct Inner {
 }
 
 struct Session {
+    version: ProtocolVersion,
     outgoing: Sender<ServerMessage>,
     stream: UnixStream,
 }
@@ -43,7 +44,12 @@ impl Shared {
         }
     }
 
-    pub fn join(&self, stream: UnixStream, outgoing: Sender<ServerMessage>) -> SessionId {
+    pub fn join(
+        &self,
+        version: ProtocolVersion,
+        stream: UnixStream,
+        outgoing: Sender<ServerMessage>,
+    ) -> SessionId {
         let mut inner = self.lock();
         inner.next_session += 1;
         inner.idle_since = None;
@@ -51,7 +57,12 @@ impl Shared {
         let _ = outgoing.send(ServerMessage::Index {
             state: inner.index.clone(),
         });
-        inner.sessions.insert(id, Session { outgoing, stream });
+        let session = Session {
+            version,
+            outgoing,
+            stream,
+        };
+        inner.sessions.insert(id, session);
         id
     }
 
@@ -71,6 +82,15 @@ impl Shared {
             });
         }
         inner.index = state;
+    }
+
+    pub fn announce_change(&self) {
+        // Version 1.0 disconnects when it hears something new.
+        for session in self.lock().sessions.values() {
+            if session.version.minor >= 1 {
+                let _ = session.outgoing.send(ServerMessage::WorkspaceChanged);
+            }
+        }
     }
 
     pub fn set_engine(&self, engine: Arc<dyn CodeEngine>) {

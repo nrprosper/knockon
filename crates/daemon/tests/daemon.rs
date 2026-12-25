@@ -5,11 +5,14 @@ mod support;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
+use std::process::Command;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use knockon_client::ClientEvent;
-use knockon_daemon::Exit;
+use knockon_daemon::{Exit, Options, serve};
 use knockon_engine::ChangeKind;
+use knockon_git::Repository;
 use knockon_protocol::{
     ClientMessage, ErrorKind, FrameDecoder, ProtocolVersion, Query, Response, ServerMessage, encode,
 };
@@ -258,4 +261,99 @@ fn reports_changed_files_but_not_dependencies() {
             ("new/b.ts".into(), ChangeKind::Created)
         ]
     );
+}
+
+#[test]
+fn announces_changes_to_files_and_git_but_not_to_dependencies() {
+    let project = Project::new();
+    let git = |arguments: &[&str]| {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&project.root)
+            .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.com"])
+            .args(arguments)
+            .status();
+        assert!(status.unwrap().success());
+    };
+    git(&["init", "--quiet"]);
+    std::fs::create_dir_all(project.root.join("node_modules/lib")).unwrap();
+    project.serve(FakeEngine::default(), LONG);
+    let connection = project.connect();
+    connection.wait_until_ready();
+
+    let is_announced = || {
+        let deadline = Instant::now() + Duration::from_millis(600);
+        let mut heard = false;
+        while let Ok(event) = connection
+            .events
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            heard |= matches!(event, ClientEvent::Message(ServerMessage::WorkspaceChanged));
+        }
+        heard
+    };
+    std::fs::write(project.root.join("node_modules/lib/x.ts"), "1").unwrap();
+    assert!(!is_announced(), "dependencies");
+    std::fs::write(project.root.join("notes.md"), "1").unwrap();
+    assert!(is_announced(), "a file that isn't code");
+    git(&["add", "notes.md"]);
+    assert!(is_announced(), "staging");
+    git(&["branch", "--quiet", "-m", "renamed"]);
+    assert!(is_announced(), "renaming the branch");
+    Repository::new(project.root.clone()).status().unwrap();
+    assert!(!is_announced(), "looking, which would refresh forever");
+}
+
+#[test]
+fn an_edit_made_while_indexing_reaches_the_engine() {
+    let project = Project::new();
+    std::fs::write(project.root.join("a.ts"), "1").unwrap();
+    let engine = FakeEngine::default();
+    let changes = engine.changes.clone();
+    let file = project.root.join("a.ts");
+    let options = Options {
+        root: project.root.clone(),
+        endpoint: project.endpoint.clone(),
+        idle_timeout: LONG,
+    };
+    std::thread::spawn(move || {
+        serve(options, move |_| {
+            std::fs::write(file, "2").unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            Ok(Arc::new(engine) as _)
+        })
+    });
+    let deadline = Instant::now() + WAIT;
+    while changes.lock().unwrap().is_empty() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(changes.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn an_older_client_only_hears_what_it_knows() {
+    let project = Project::new();
+    project.serve(FakeEngine::default(), LONG);
+    project.connect().wait_until_ready();
+
+    let mut stream = UnixStream::connect(&project.endpoint.socket).unwrap();
+    let version = ProtocolVersion { major: 1, minor: 0 };
+    let client = "0.1.0".to_owned();
+    let hello = ClientMessage::Hello { version, client };
+    stream.write_all(&encode(&hello).unwrap()).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let newer = project.connect();
+    newer.wait_until_ready();
+    std::fs::write(project.root.join("a.ts"), "1").unwrap();
+    newer.wait_for(|event| {
+        matches!(event, ClientEvent::Message(ServerMessage::WorkspaceChanged)).then_some(())
+    });
+
+    let wait = Some(Duration::from_millis(300));
+    stream.set_read_timeout(wait).unwrap();
+    let mut heard = Vec::new();
+    let _ = stream.read_to_end(&mut heard);
+    let heard = String::from_utf8_lossy(&heard);
+    assert!(heard.contains("welcome") && heard.contains("ready"));
+    assert!(!heard.contains("workspaceChanged"));
 }
