@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, io};
 
+use knockon_protocol::Query;
+
 const KINDS: [&str; 6] = [
     "class ",
     "abstract class ",
@@ -13,10 +15,17 @@ const KINDS: [&str; 6] = [
 ];
 
 pub struct Symbol {
+    pub name: String,
     pub file: PathBuf,
     pub line: u32,
     pub column: u32,
     mentions: u32,
+}
+
+impl Symbol {
+    pub fn ask(&self, query: impl Fn(PathBuf, u32, u32) -> Query) -> Query {
+        query(self.file.clone(), self.line, self.column)
+    }
 }
 
 /// Picks exported symbols by how often their name appears in the project.
@@ -36,6 +45,7 @@ pub fn pick(project: &Path, per_group: usize) -> io::Result<Vec<(&'static str, V
         for (line, content) in (1..).zip(text.lines()) {
             if let Some((column, name)) = exported_name(content) {
                 let symbol = Symbol {
+                    name: name.to_owned(),
                     file: file.clone(),
                     line,
                     column,
