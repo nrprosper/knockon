@@ -317,7 +317,10 @@ fn file_buttons(desk: &WeakEntity<Desk>, file: &DiffFile) -> Option<impl IntoEle
     let id = SharedString::from(format!("edit {path}"));
     let edit = Button::new(id).xsmall().ghost().icon(icon("pencil"));
     let edit = edit.tooltip("Edit  F4").on_click(move |_, window, cx| {
-        let _ = desk.update(cx, |desk, cx| desk.edit(&path, 1, window, cx));
+        let _ = desk.update(cx, |desk, cx| {
+            let line = desk.side().patch.first_change(&path);
+            desk.edit(&path, line, window, cx);
+        });
     });
     Some(edit)
 }

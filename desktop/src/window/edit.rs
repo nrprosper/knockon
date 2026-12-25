@@ -54,14 +54,17 @@ impl Edit {
         let editor = cx.new(|cx| {
             EditorState::new(window, cx)
                 .language(language(file))
+                .folding(false)
                 .default_value(text.clone())
         });
         let typing = cx.subscribe(&editor, move |desk, _, event, cx| {
             if matches!(event, InputEvent::Change)
                 && let Some(edit) = desk.edit_mut(whose)
             {
-                edit.compare(cx);
-                cx.notify();
+                // The window is only drawn again when something outside of the text changed.
+                if edit.compare(cx) {
+                    cx.notify();
+                }
             }
         });
         Ok(Self {
@@ -75,12 +78,15 @@ impl Edit {
         })
     }
 
-    fn compare(&mut self, cx: &Context<Desk>) {
+    /// Whether the text differs from the disk, and gives whether that is new.
+    fn compare(&mut self, cx: &Context<Desk>) -> bool {
         let text = self.editor.read(cx).text();
+        let was_unsaved = self.is_unsaved;
         self.is_unsaved = text.len() != self.saved.len() || *text != *self.saved.as_str();
         if !self.is_unsaved {
             self.question = None;
         }
+        self.is_unsaved != was_unsaved
     }
 
     fn go_to(&self, line: usize, window: &mut Window, cx: &mut Context<Desk>) {
