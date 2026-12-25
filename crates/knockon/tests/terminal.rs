@@ -10,6 +10,9 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use knockon_client::Client;
+use knockon_protocol::{ClientMessage, Endpoint};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags, open};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
@@ -23,10 +26,28 @@ struct Session {
     folder: PathBuf,
 }
 
+// Leaves out the codes for colours and positions, and all blanks.
+fn readable(output: &str) -> String {
+    let mut parts = output.split("\x1b[");
+    let first = parts.next().unwrap_or_default().to_owned();
+    let rest = parts.map(|part| {
+        let end = part.find(|letter: char| ('@'..='~').contains(&letter));
+        part.get(end.map_or(part.len(), |end| end + 1)..)
+            .unwrap_or_default()
+    });
+    let text = first + &rest.collect::<String>();
+    text.replace(' ', "")
+}
+
 impl Session {
+    /// Opens a project without a daemon.
     fn start(name: &str, editor: &str) -> Self {
-        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("terminal-{name}-{}", std::process::id()));
+        Self::open(name, editor, &[("a.ts", "export {};\n")], false)
+    }
+
+    fn open(name: &str, editor: &str, files: &[(&str, &str)], has_daemon: bool) -> Self {
+        // Sockets only work in folders with a short name.
+        let folder = std::env::temp_dir().join(format!("knockon-{name}-{}", std::process::id()));
         fs::create_dir_all(folder.join("project")).unwrap();
         let project = folder.join("project").canonicalize().unwrap();
         let git = Command::new("git")
@@ -35,10 +56,16 @@ impl Session {
             .args(["init", "--quiet"])
             .status();
         assert!(git.unwrap().success());
-        fs::write(project.join("a.ts"), "export {};\n").unwrap();
+        for (name, text) in files {
+            fs::write(project.join(name), text).unwrap();
+        }
         // A file instead of a folder keeps the daemon from starting.
         let runtime = folder.join("runtime");
-        fs::write(&runtime, "").unwrap();
+        if has_daemon {
+            fs::create_dir_all(&runtime).unwrap();
+        } else {
+            fs::write(&runtime, "").unwrap();
+        }
 
         let controller =
             openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
@@ -54,10 +81,13 @@ impl Session {
         let path = ptsname(&controller, Vec::new()).unwrap();
         let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC;
         let terminal: OwnedFd = open(path.as_c_str(), flags, Mode::empty()).unwrap();
+        let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/engine/tsc");
         let child = Command::new(env!("CARGO_BIN_EXE_knockon"))
             .arg(&project)
             .env("TERM", "xterm-256color")
             .env("XDG_RUNTIME_DIR", runtime)
+            .env("XDG_STATE_HOME", folder.join("state"))
+            .env("KNOCKON_ENGINE", engine)
             .env("EDITOR", folder.join(editor))
             .env_remove("VISUAL")
             .stdin(Stdio::from(terminal.try_clone().unwrap()))
@@ -73,14 +103,23 @@ impl Session {
         }
     }
 
+    /// Waits for text, wherever it is drawn. Terminals skip blanks that are already there.
     fn wait_for(&mut self, text: &str) {
+        let wanted = text.replace(' ', "");
+        let deadline = Instant::now() + WAIT;
         let mut buffer = [0; 4096];
-        while !self.shown.contains(text) {
+        while !readable(&self.shown).contains(&wanted) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let left = Timespec::try_from(left).unwrap();
+            let mut waiting = [PollFd::new(&self.controller, PollFlags::IN)];
+            if poll(&mut waiting, Some(&left)).unwrap() == 0 {
+                panic!("{text:?} never showed: {}", readable(&self.shown));
+            }
             let Ok(read) = self.controller.read(&mut buffer) else {
-                panic!("knockon stopped before showing {text:?}: {:?}", self.shown);
+                panic!("knockon stopped before showing {text:?}");
             };
-            self.shown
-                .push_str(&String::from_utf8_lossy(&buffer[..read]));
+            let read = String::from_utf8_lossy(&buffer[..read]);
+            self.shown.push_str(&read);
         }
         self.shown.clear();
     }
@@ -108,16 +147,11 @@ impl Session {
 fn leaves_quietly_when_the_terminal_is_gone() {
     let mut session = Session::start("gone", "none");
     session.wait_for("a.ts");
-    let Session {
-        mut child,
-        controller,
-        folder,
-        ..
-    } = session;
-    drop(controller);
+    // Nobody holds the other end any more.
+    session.controller = File::open("/dev/null").unwrap();
     // A crash would show up as a signal instead of a code.
-    assert_eq!(Session::exit(&mut child).code(), Some(1));
-    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(Session::exit(&mut session.child).code(), Some(1));
+    fs::remove_dir_all(&session.folder).unwrap();
 }
 
 #[test]
@@ -141,4 +175,63 @@ fn an_editor_gets_every_key_and_then_gives_the_screen_back() {
     session.press("q");
     assert!(Session::exit(&mut session.child).success());
     fs::remove_dir_all(&session.folder).unwrap();
+}
+
+#[test]
+fn finds_a_symbol_its_usages_and_the_error_in_a_change() {
+    let files = [
+        ("tsconfig.json", "{}"),
+        (
+            "price.ts",
+            "export function totalPrice(count: number) {\n  return count * 5;\n}\n",
+        ),
+        (
+            "shop.ts",
+            "import { totalPrice } from './price';\ntotalPrice('two');\n",
+        ),
+    ];
+    let mut session = Session::open("code", "none", &files, true);
+    session.wait_for("ready");
+    session.press("4");
+    session.wait_for("TS2345");
+    session.press("s");
+    session.press("totalPr");
+    // Often faster than the results.
+    session.press("\r");
+    // Only the engine can know the return type.
+    session.wait_for("totalPrice(count: number): number");
+    session.press("u");
+    session.wait_for("declared");
+    session.press("q");
+    assert!(Session::exit(&mut session.child).success());
+
+    session.stop_daemon();
+    fs::remove_dir_all(&session.folder).unwrap();
+}
+
+impl Session {
+    fn stop_daemon(&self) {
+        let project = self.folder.join("project").canonicalize().unwrap();
+        let endpoint = Endpoint::new(&self.folder.join("runtime"), &project);
+        if !endpoint.socket.exists() {
+            return;
+        }
+        let client = Client::start(endpoint.clone(), "test", Box::new(|| Ok(())), |_| {});
+        client.send(ClientMessage::Shutdown);
+        let deadline = Instant::now() + WAIT;
+        while endpoint.socket.exists() {
+            assert!(Instant::now() < deadline, "the daemon is still running");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+// A failed test must not leave a daemon behind.
+impl Drop for Session {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            drop(self.child.kill());
+            self.stop_daemon();
+        }
+    }
 }
