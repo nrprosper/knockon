@@ -93,3 +93,25 @@ fn what_an_app_loses_is_reported_in_every_scope() {
     assert_eq!(all.lost_routes, lost);
     assert_eq!(all.missing, ["app.ts:7 Shop needs Prices in AppModule"]);
 }
+
+#[test]
+fn an_import_taken_out_of_a_module_is_a_change_to_it() {
+    let common = "import { Injectable, Module } from '@nestjs/common';\n";
+    let users = "@Injectable()\nexport class Users {}\n\
+                 @Module({ providers: [Users], exports: [Users] })\nexport class UsersModule {}\n";
+    let orders = "import { Users, UsersModule } from './users';\n@Injectable()\nexport class Orders {\n  \
+                  constructor(users: Users) {}\n}\n@Module({\n  imports: [UsersModule],\n  \
+                  providers: [Orders],\n})\nexport class OrdersModule {}\n";
+    let files = [
+        ("users.ts", &*format!("{common}{users}")),
+        ("orders.ts", &*format!("{common}{orders}")),
+    ];
+    let project = Project::with("nest-imports", &files);
+    project.replace("orders.ts", "  imports: [UsersModule],\n", "");
+    let found = project.impact();
+    assert_eq!(found.touches, ["changed OrdersModule"]);
+    assert_eq!(
+        found.missing,
+        ["orders.ts:5 Orders needs Users in OrdersModule"]
+    );
+}

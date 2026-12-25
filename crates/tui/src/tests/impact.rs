@@ -284,3 +284,17 @@ fn a_commit_that_breaks_the_app_says_so() {
         assert!(screen.contains(text), "{text}: {screen}");
     }
 }
+
+#[test]
+fn what_breaks_shows_even_when_no_symbol_changed() {
+    let mut user = with_broken_app();
+    user.daemon.impact = vec![ImpactPage {
+        missing: user.daemon.impact[1].missing.clone(),
+        last: true,
+        ..ImpactPage::default()
+    }];
+    edit(&mut user);
+    user.press("5");
+    let screen = user.screen(130, 16);
+    assert!(screen.contains("Users for Orders"), "{screen}");
+}

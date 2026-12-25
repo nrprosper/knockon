@@ -53,7 +53,7 @@ impl Findings {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.changes.is_empty() && self.problems.is_empty() && self.tests.is_empty()
+        self.changes.is_empty() && self.breaks() == 0 && self.tests.is_empty()
     }
 
     pub fn breaks(&self) -> usize {

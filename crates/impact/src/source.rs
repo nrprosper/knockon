@@ -55,7 +55,11 @@ impl Source {
         let mut open = None;
         for number in 1..=self.line_count() {
             let line = self.line(number).trim();
-            let starts = (line.starts_with("import") && !line.starts_with("import("))
+            // A module has a list called `imports`.
+            let after = line.strip_prefix("import");
+            let is_import =
+                after.is_some_and(|after| after.starts_with([' ', '{', '*', '\'', '"']));
+            let starts = is_import
                 || line.starts_with("export {")
                 || line.starts_with("export *")
                 || line.starts_with("export type {");
@@ -192,6 +196,14 @@ pub mod tests {
         let source = Source::new(text.to_owned(), Vec::new());
         let imports: Vec<_> = (1..=9).filter(|line| source.is_import(*line)).collect();
         assert_eq!(imports, [1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn a_list_called_imports_is_no_import() {
+        let text = "@Module({\n  imports: [\n    Users,\n  ],\n})\nimporter();\nimport{a}from'a'\n";
+        let source = Source::new(text.to_owned(), Vec::new());
+        let imports: Vec<_> = (1..=7).filter(|line| source.is_import(*line)).collect();
+        assert_eq!(imports, [7]);
     }
 
     #[test]
