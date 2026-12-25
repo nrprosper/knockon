@@ -174,3 +174,15 @@ fn only_members_can_be_called_like_a_word_of_the_language() {
     assert!(text_of(&plan, "main.ts").contains("new Users().delete();"));
     assert_eq!(sample.errors(&plan), [""; 0]);
 }
+
+#[test]
+fn a_check_that_leaves_files_out_says_so() {
+    let user = "import { User } from './user';\nexport declare const user: User;\n";
+    let names: Vec<_> = (0..300).map(|number| format!("use{number}.ts")).collect();
+    let mut files = vec![("user.ts", "export class User {\n  mail = '';\n}\n")];
+    files.extend(names.iter().map(|name| (name.as_str(), user)));
+    let sample = Sample::with("rename-limit", &files);
+    let plan = sample.rename("user.ts", "|mail", "email").unwrap();
+    let text = "user.ts:2 only 300 of the 301 files that use this type are checked";
+    assert_eq!(notes(&plan), [text]);
+}

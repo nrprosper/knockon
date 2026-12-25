@@ -20,24 +20,33 @@ impl History {
         Self { file }
     }
 
+    /// Writes a plan. It is remembered first, so nothing is ever written that can't be undone.
     pub fn apply(&self, plan: &Plan, root: &Path) -> Result<()> {
-        let mut done = self.read()?;
-        let made = write(plan, root)?;
+        let before = self.read()?;
+        let mut done = before.clone();
+        if !plan.is_undo {
+            done.push(plan.clone());
+            done.drain(..done.len().saturating_sub(KEPT));
+            self.save(&done).map_err(|error| {
+                let reason = format!("Undo can't be prepared: {error}. Nothing was changed");
+                RefactorError::Refused(reason)
+            })?;
+        }
+        let made = match write(plan, root) {
+            Ok(made) => made,
+            Err(error) => {
+                let _ = self.save(&before);
+                return Err(error);
+            }
+        };
         if plan.is_undo {
             done.pop();
-        } else {
-            let mut plan = plan.clone();
-            if let Some(moved) = &mut plan.moved {
-                moved.made = made;
-            }
-            done.push(plan);
-            done.drain(..done.len().saturating_sub(KEPT));
+        } else if let Some(moved) = done.last_mut().and_then(|plan| plan.moved.as_mut()) {
+            moved.made = made;
         }
-        let saved = self.save(&done);
-        saved.map_err(|error| {
-            let reason = format!("The files were changed, but it can't be undone: {error}");
-            RefactorError::Refused(reason)
-        })
+        // Should this fail, a later undo is refused or leaves an empty folder.
+        let _ = self.save(&done);
+        Ok(())
     }
 
     /// Plans to take back the last refactoring.

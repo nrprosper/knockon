@@ -43,7 +43,20 @@ pub fn rename(project: Project<'_>, at: &Position, new: &str) -> Result<Plan> {
     }
     let mut plan = Plan::new(format!("Rename {old} to {new}"));
     let edited = draft.edited_files();
-    let reached = users_of_type(project, &start)?;
+    let mut reached = users_of_type(project, &start)?;
+    if reached.len() > MAX_REACHED {
+        let all = reached.len();
+        let text = format!("only {MAX_REACHED} of the {all} files that use this type are checked");
+        draft.note(
+            text,
+            Location {
+                file: start.file.clone(),
+                line: start.line,
+                column: start.column,
+            },
+        );
+        reached.truncate(MAX_REACHED);
+    }
     let version = meaning::version(&mut draft)?;
     meaning::compare(project, &mut draft, &start, &edited, &version, (&old, new))?;
     (plan.files, plan.notes) = draft.finish();
@@ -185,7 +198,6 @@ fn users_of_type(project: Project<'_>, member: &Position) -> Result<Vec<PathBuf>
     let mut files = Vec::new();
     let usages = project.engine.usages(&holder, project.cancel)?;
     add_new(&mut files, usages.into_iter().map(|usage| usage.file));
-    files.truncate(MAX_REACHED);
     Ok(files)
 }
 

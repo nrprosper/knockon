@@ -75,6 +75,7 @@ fn a_write_that_fails_halfway_is_taken_back() {
     fs::remove_dir(&locked).unwrap();
     assert!(result.is_err());
     assert_eq!(sample.files(), before);
+    assert!(refusal(sample.history.undo()).contains("no refactoring"));
 }
 
 #[test]
@@ -102,4 +103,18 @@ fn the_history_is_private_and_can_be_unreadable() {
     );
     fs::write(&file, "something else").unwrap();
     assert!(refusal(sample.history.undo()).contains("no refactoring"));
+}
+
+#[test]
+fn nothing_is_written_that_cant_be_undone() {
+    let sample = sample("undo-impossible");
+    let plan = sample.rename("lib/a.ts", "const |a", "b").unwrap();
+    let before = sample.files();
+    // A folder in its place keeps the history from being saved.
+    let blocked = sample.root.with_extension("new");
+    fs::create_dir(&blocked).unwrap();
+    let reason = refused(sample.apply(&plan));
+    fs::remove_dir(&blocked).unwrap();
+    assert!(reason.contains("Undo can't be prepared"), "{reason}");
+    assert_eq!(sample.files(), before);
 }
