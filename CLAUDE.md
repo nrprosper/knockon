@@ -56,3 +56,4 @@ pnpm --dir tools/engine-compare fixture       # both engines against the labels
 - Comments are short one-liners, and only where the code can't explain itself.
 - Every check must be shown to fail when it should.
 - Conventional Commits with a scope, and no AI attribution.
+- PR descriptions end with every commit, one per paragraph. The changelog is built from them ([CONTRIBUTING.md](CONTRIBUTING.md)).
