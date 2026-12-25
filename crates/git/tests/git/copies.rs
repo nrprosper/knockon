@@ -1,7 +1,10 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
+
+use knockon_git::{Conflicts, Copy};
 
 use crate::support::Sandbox;
 
@@ -67,9 +70,11 @@ fn work_in_a_copy_reaches_the_project_only_as_a_patch() {
     assert_eq!(sandbox.git(&["status", "--porcelain"]), before);
 
     // Taken over, so it isn't a difference any more, until that is undone.
-    copy.settle().unwrap();
+    sandbox.repository.take_over(&patch).unwrap();
+    assert_eq!(copy.catch_up(Conflicts::Refuse).unwrap(), none());
     assert_eq!(copy.patch().unwrap(), b"");
-    copy.unsettle().unwrap();
+    sandbox.repository.take_back(&patch).unwrap();
+    copy.start_from_project().unwrap();
     assert_eq!(copy.patch().unwrap(), patch);
 
     copy.delete().unwrap();
@@ -100,6 +105,80 @@ fn a_patch_that_does_not_fit_changes_nothing() {
     sandbox.write("a.ts", "1\nthree\n3\n");
     assert!(sandbox.repository.take_back(&patch).is_err());
     assert!(sandbox.root.join("new.ts").exists());
+}
+
+#[test]
+fn a_copy_takes_over_what_changed_in_the_project() {
+    let sandbox = project();
+    let folder = sandbox.root.with_extension("behind");
+    let mut copy = sandbox.repository.copy_to(&folder).unwrap();
+    let read = |file: &str| fs::read_to_string(folder.join(file));
+    fs::write(folder.join("a.ts"), "1\n2\n3\nwork\n").unwrap();
+    fs::write(folder.join("work.ts"), "work\n").unwrap();
+    let work = |copy: &Copy| {
+        let patch = String::from_utf8(copy.patch().unwrap()).unwrap();
+        let lines = patch.lines().filter(|line| line.starts_with(['+', '-']));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let before = work(&copy);
+
+    // Committed, staged, new and deleted: everything counts.
+    sandbox.write("package.json", "{\"new\": 1}\n");
+    sandbox.commit_all("second");
+    sandbox.write("a.ts", "project\n2\n3\n");
+    sandbox.git(&["add", "a.ts"]);
+    sandbox.write("new.ts", "new\n");
+    fs::remove_file(sandbox.root.join("old.ts")).unwrap();
+    let status = sandbox.git(&["status", "--porcelain"]);
+
+    assert_eq!(copy.catch_up(Conflicts::Refuse).unwrap(), none());
+    assert_eq!(read("a.ts").unwrap(), "project\n2\n3\nwork\n");
+    assert_eq!(read("package.json").unwrap(), "{\"new\": 1}\n");
+    assert_eq!(read("new.ts").unwrap(), "new\n");
+    assert!(read("old.ts").is_err());
+    assert!(read("node_modules/pkg/index.js").is_ok());
+    assert_eq!(work(&copy), before);
+    assert_eq!(sandbox.git(&["status", "--porcelain"]), status);
+    copy.delete().unwrap();
+}
+
+#[test]
+fn two_changes_of_one_line_are_never_mixed_silently() {
+    let sandbox = project();
+    let folder = sandbox.root.with_extension("clash");
+    let mut copy = sandbox.repository.copy_to(&folder).unwrap();
+    let read = |file: &str| fs::read_to_string(folder.join(file)).unwrap();
+    fs::write(folder.join("a.ts"), "1\nwork\n3\n").unwrap();
+    sandbox.write("a.ts", "1\nproject\n3\n");
+    sandbox.write("new.ts", "new\n");
+    let patch = copy.patch().unwrap();
+
+    let clashes = [PathBuf::from("a.ts")];
+    assert_eq!(copy.catch_up(Conflicts::Refuse).unwrap(), clashes);
+    assert_eq!(read("a.ts"), "1\nwork\n3\n");
+    assert!(!folder.join("new.ts").exists());
+    assert_eq!(copy.patch().unwrap(), patch);
+
+    assert_eq!(copy.catch_up(Conflicts::Mark).unwrap(), clashes);
+    let marked = read("a.ts");
+    for line in ["<<<<<<<", "project", "=======", "work", ">>>>>>>"] {
+        assert!(marked.contains(line), "{line} is not in {marked}");
+    }
+    assert_eq!(read("new.ts"), "new\n");
+
+    // Whoever cleans that up has work that fits again.
+    fs::write(folder.join("a.ts"), "1\nboth\n3\n").unwrap();
+    sandbox
+        .repository
+        .take_over(&copy.patch().unwrap())
+        .unwrap();
+    let merged = fs::read_to_string(sandbox.root.join("a.ts")).unwrap();
+    assert_eq!(merged, "1\nboth\n3\n");
+    copy.delete().unwrap();
+}
+
+fn none() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 #[test]
