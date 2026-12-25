@@ -265,6 +265,10 @@ Each was broken on purpose:
 | Other tasks not told about an accepted one | An app test fails |
 | Text typed for another task lost | An app test fails |
 | Messages sent to an agent that is gone | An app test fails |
+| Save that writes over somebody else's change | A test of the app fails |
+| Quitting with unsaved text without asking | An app test fails |
+| Accepting without the unsaved text | An app test fails |
+| Open file that ignores what is on disk | An app test fails |
 | Engine that opens a network socket | `check-promises.sh` fails |
 | Engine that edits a project file | `check-promises.sh` fails |
 | Version that indexed only part of a monorepo | Fails: "had 1 usages, then 5" |
@@ -357,6 +361,18 @@ The window uses 76 MB. Typing was not measured again, because nothing about it c
 | The edit is checked | 419 to 455 ms | 8.1 to 12.9 s, before 25.3 to 26.2 s |
 
 The window was open for two seconds before each task, so on `novu` the project was still being read for the first time. Later tasks don't wait for that.
+
+### Editing a file
+
+640 real key events each, with the window at 1440 by 880, in power-saver mode. The worst case is opening the file.
+
+| Key to picture | p50 | p95 | Worst | Limit | Result |
+|---|---|---|---|---|---|
+| Text box for messages | 8.7 ms | 14.7 ms | 16.0 ms | 16 ms | pass |
+| File of 25 lines | 8.3 ms | 14.2 ms | 136 ms | 16 ms | pass |
+| File of 3,000 lines, 2 runs | 7.7 and 8.2 ms | 22.9 and 21.9 ms | 158 and 270 ms | 16 ms | miss |
+
+The file of 25 lines was measured before folding was turned off, which took the large file from 27.0 to about 22 ms.
 
 ### Network
 

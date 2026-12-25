@@ -22,6 +22,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 | 7. Agents | CLI and MCP server for coding agents | In review |
 | Desktop app | Claude works in a copy, and you see what it breaks | In review |
 | 8. Side by side | Several agents, each in a copy, sharing one engine | In review |
+| 9. Small edits | Edit a file in the desktop app, or open it in your editor | In review |
 
 ## Promises
 

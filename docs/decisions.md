@@ -2,6 +2,26 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: Small edits in the app, larger ones in your own editor
+
+**Decision.** The desktop app can edit a file, in the project or in an agent's copy. It has highlighting, search, undo and error marks, but no completion and no list of files. For more, a button opens the same line in the user's own editor.
+
+**Who writes.** Until now only `crates/refactor` and an accepted patch changed project files. The app now also saves what the user typed, and only when they save. Typing the text is the preview, and saving it is the yes.
+
+**Text never gets lost silently.**
+
+- A save compares the file with what was read. If somebody else changed it, nothing is written until the user chooses.
+- Going back, opening another file, accepting and quitting all ask first when something is unsaved.
+- A file without unsaved text follows the disk, so an agent's edits appear in it.
+- Line endings, a byte order mark and permissions stay as they were. Files that would lose something are refused: mixed line endings, other encodings, more than 1 MB, and anything outside of the folder, such as `node_modules` in a copy.
+
+**Which editor.** `$VISUAL` or `$EDITOR` if it has a window, and otherwise the first known one that is installed. The commands of JetBrains Toolbox are found too, because programs started from a menu often don't have them in their `PATH`. The code is shared with the terminal version and lives in `crates/run`.
+
+**Limits.**
+
+- Errors are checked after a save, not while typing.
+- In a file of 3,000 lines typing misses the 16 ms, see [benchmarks.md](benchmarks.md#editing-a-file). Folding is off, which helped a little.
+
 ## 2026-12-25: Several agents, one engine
 
 **Decision.** Each task has its own agent in its own copy, and all of them share the engine of the project. Until now every copy had an engine that read the whole project again. On the large repository that cost 3 to 4.8 GB and most of a 25 second wait, for each agent.

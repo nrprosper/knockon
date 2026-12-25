@@ -14,6 +14,16 @@ To install or build it, see [the guide](../docs/install-desktop.md).
 
 Copies hear of each other through your project. When you accept one task, the others get its change as soon as they are done, and are checked again. Your own edits reach a copy with your next message, and before you accept. If your project changed the same lines, nothing is written, and "Let Claude merge" gives Claude both versions.
 
+## Edit a file
+
+Click the pencil of a file, click a line twice, or press `F4`. This works for your project and for Claude's copy, so you can fix a detail before you accept it. After a save the app checks again and underlines what broke.
+
+![A file open for editing, with two broken lines underlined](../docs/images/desktop-edit.png)
+
+If Claude or another program changed the file since you opened it, nothing is written until you choose whose text stays. Unsaved text is never dropped without a question.
+
+For larger work, "Open in WebStorm" or `Shift+F4` opens the same line in your own editor. The app uses `$VISUAL` or `$EDITOR` if that has a window, and otherwise looks for a known one, such as WebStorm, VS Code, Cursor or Zed.
+
 ## Keys
 
 | Key | |
@@ -25,6 +35,8 @@ Copies hear of each other through your project. When you accept one task, the ot
 | Shift+Tab | Next mode |
 | Alt+1, Alt+2 | Open or close the panels "Claude" and "What breaks" |
 | Ctrl+1, Ctrl+2 | Claude's changes, your changes |
+| F4, Shift+F4 | Edit this file here, or in your own editor |
+| Ctrl+S, Esc | Save the open file, go back to the changes |
 | Ctrl+Q | Quit |
 
 Colours follow the system. `KNOCKON_THEME=light` or `dark` decides otherwise.
@@ -44,7 +56,7 @@ The menu under the text box has the modes of Claude Code:
 
 ## What reaches your project
 
-Edits reach it only when you accept them. The agent works in a Git worktree under `~/.local/state/knockon/copies`, which starts with your uncommitted edits. Its edits there need no question, and neither do knockon's own tools, which only read. Everything else that Claude asks about, such as running a command, waits for your yes. A command can reach files outside the copy, your project included, so read it before you say yes. In Auto, Claude decides what it asks, so a command may run without your yes. Accept applies the patch on the screen, all of it or nothing, and Undo takes it back. A copy with work that you did not accept stays when you quit.
+Edits reach it only when you accept them. The agent works in a Git worktree under `~/.local/state/knockon/copies`, which starts with your uncommitted edits. Its edits there need no question, and neither do knockon's own tools, which only read. Everything else that Claude asks about, such as running a command, waits for your yes. A command can reach files outside the copy, your project included, so read it before you say yes. In Auto, Claude decides what it asks, so a command may run without your yes. What you type into a file here is written when you save it, and at no other time. Accept applies the patch on the screen, all of it or nothing, and Undo takes it back. A copy with work that you did not accept stays when you quit.
 
 The copy shares your `node_modules`. If you let the agent install packages, they change for your project too.
 

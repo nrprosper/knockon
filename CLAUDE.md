@@ -12,7 +12,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 | `crates/nest` | Reads modules, providers, routes and guards from the code. Uses `engine` and `git` |
 | `crates/impact` | Follows edits to usages, routes, tests and new type errors. Uses `engine`, `git` and `nest` |
 | `crates/refactor` | Plans renames, moves and new parameters, writes them and undoes them. The only crate that edits project files itself. Uses `engine` and `git` |
-| `crates/run` | Finds scripts and tests, and runs programs in terminals of their own. Depends on no other crate |
+| `crates/run` | Finds scripts, tests and the user's editor, and runs programs in terminals of their own. Depends on no other crate |
 | `crates/daemon` | Socket server, sessions, lifecycle, file watching |
 | `crates/client` | Connects to the daemon and starts it. Shared by every front end |
 | `crates/ask` | Asks the daemon a whole question and gives the answer as text or JSON. Shared by `cli` and `mcp` |
@@ -64,7 +64,7 @@ scripts/check-package.sh target/packages/knockon-linux-x64.tar.gz   # uses the a
 
 ## Hard rules
 
-1. **Never change project files** without a preview and a confirmation. Refactors must be undoable. Only `crates/refactor` edits them, and only for `Query::Apply`. The desktop app applies an agent's patch through `crates/git`, and only on Accept.
+1. **Never change project files** without a preview and a confirmation. Refactors must be undoable. Only `crates/refactor` edits them, and only for `Query::Apply`. The desktop app applies an agent's patch through `crates/git`, only on Accept, and saves what the user typed in `desktop/src/text_file.rs`, only on Save.
 2. **No network and no telemetry.** `deny.toml` bans network crates and `scripts/check-promises.sh` traces a real run. The engine starts without a `PATH`, because it would otherwise run `npm`.
 3. **Never run a destructive Git command** without asking the user.
 4. **Never block the interface.** Socket, engine and Git work happen on other threads.
