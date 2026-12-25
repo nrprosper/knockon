@@ -176,3 +176,53 @@ fn page(problems: Vec<Problem>, checked: u32, total: u32) -> Response {
 fn count(length: usize) -> u32 {
     u32::try_from(length).unwrap_or(u32::MAX)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use knockon_protocol::NestRoute;
+
+    use super::*;
+
+    fn pages(routes: usize) -> Vec<NestPage> {
+        let route = |line| NestRoute {
+            method: "GET".to_owned(),
+            path: format!("/{line}"),
+            own_path: format!("/{line}"),
+            handler: "Users.find".to_owned(),
+            location: Location {
+                file: "/a.ts".into(),
+                line,
+                column: 1,
+            },
+            module: None,
+            in_app: true,
+            guards: Vec::new(),
+        };
+        let mut nest = Nest::default();
+        nest.routes = (1..).map(route).take(routes).collect();
+        let pages = RefCell::new(Vec::new());
+        send_nest(nest, &|response| match response {
+            Response::Nest(page) => pages.borrow_mut().push(page),
+            other => panic!("unexpected {other:?}"),
+        });
+        pages.into_inner()
+    }
+
+    #[test]
+    fn a_large_app_comes_in_pages() {
+        let pages = pages(450);
+        let lengths: Vec<_> = pages.iter().map(|page| page.routes.len()).collect();
+        assert_eq!(lengths, [200, 200, 50]);
+        let last: Vec<_> = pages.iter().map(|page| page.last).collect();
+        assert_eq!(last, [false, false, true]);
+        assert_eq!(pages[2].routes[49].path, "/450");
+    }
+
+    #[test]
+    fn a_project_without_nest_still_gets_an_answer() {
+        let pages = pages(0);
+        assert!(pages.len() == 1 && pages[0].last);
+    }
+}
