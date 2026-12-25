@@ -263,3 +263,42 @@ target/release/knockon-bench nest <git root>       # the same
 target/release/knockon-bench refactor <git root>   # the same
 target/release/knockon-bench problems <git root>
 ```
+
+## Desktop trial
+
+Measured on the same laptop in its **power-saver mode**, with the window at 1440 by 880. The limits are the ones of the terminal version, for comparison. Nobody has set any for the app yet.
+
+| Measure | p50 | p95 | Worst | Limit | Result |
+|---|---|---|---|---|---|
+| First frame, 20 starts | 283 ms | 402 ms | 433 ms | 50 ms | miss |
+| First frame, program not in the file cache, 5 starts | 395 ms | 423 ms | 423 ms | 50 ms | miss |
+| Key to picture, 320 keys | 9.1 ms | 14.5 ms | 29.0 ms | 16 ms | pass |
+| Drawing one frame | 2.5 ms | 3.8 ms | 32.0 ms | - | - |
+| Drawing one frame, patch of 2,400 lines | 2.7 ms | 4.6 ms | 35.8 ms | - | - |
+
+In the same mode, the terminal version draws its first frame in 3.8 ms. A window also has to find the graphics card, set up its drawing programs and read fonts.
+
+Keys were real X11 events. The toolkit counted 161 delays for 320 keys, because keys between two frames count once.
+
+| From the task to | Sample app, 3 runs | `novu`, 10,843 TypeScript files, 2 runs |
+|---|---|---|
+| The copy is made | 235 to 277 ms | 2.6 to 2.7 s |
+| The first edit is shown | 498 to 675 ms | 8.3 to 8.7 s |
+| The edit is checked | 845 to 1,189 ms | 25.3 to 26.2 s |
+
+This uses an agent with a script that edits at once, so it is the time that knockon adds. On `novu` most of it is reading the whole copy for the first time.
+
+| Memory | |
+|---|---|
+| The window | 85 MB |
+| With a Claude session on the sample app, everything together | 417 MB |
+| of which Claude and its adapter | 214 MB |
+| of which the engine for the copy | 107 MB |
+
+| Build | |
+|---|---|
+| Size of the program | 75 MB |
+| From nothing | 7 min 48 s |
+| After a change | about 20 s |
+
+A traced session with the scripted agent opened only local sockets.

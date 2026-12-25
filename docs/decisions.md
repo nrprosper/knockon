@@ -2,6 +2,30 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: A desktop app, as a trial
+
+**Question.** Can a Rust app run a coding agent and show what its work breaks before you accept it, and stay fast? This trial has one window and one Claude session. Whether it goes on is decided from the numbers in [benchmarks.md](benchmarks.md#desktop-trial).
+
+**Decision.** GPUI Kit draws the window, and the Agent Client Protocol talks to the agent. The app lives in `desktop/`, a workspace of its own, and uses the same daemon as the terminal version.
+
+**Why a workspace of its own.** The toolkit brings 800 packages, among them network libraries for other systems. On Linux none of them is compiled in, but `deny.toml` would refuse them. knockon itself stays as strict as before.
+
+**The agent works in a copy.** The copy is a detached Git worktree that starts with the user's uncommitted edits. Edits inside it need no question, because nothing in it counts until it is accepted. Every other question of the agent goes to the user, and answers such as "always allow" are not offered. Which steps need a question is up to the agent, and the app starts it in the mode that asks. Accept applies exactly the patch on the screen, all or nothing. Undo takes it back.
+
+**Accept writes project files through `crates/git`.** Until now only `crates/refactor` wrote them. The rule behind it is the same: a preview, a yes, and a way back.
+
+**Found on the way.** An edit from before the engine was listening was not shown, and quitting then deleted the copy with that edit in it. Both are fixed, and tests cover them.
+
+**Limits.**
+
+- GPUI is before 1.0, so updates will break things.
+- The toolkit can't take pictures of its own window on Linux yet, so tests check what the window says, not how it looks.
+- Claude's adapter is a separate download of 86 MB that is not open source and needs Node.
+- The copy shares `node_modules` with the project, so packages that the agent installs with the user's yes change for both.
+- A text of hundreds of letters without a space makes typing slow, 21 ms of layout per key.
+
+**Tried and dropped.** The toolkit's other drawing backend was no faster and used the same memory.
+
 ## 2026-12-25: Git never guesses who commits
 
 **Problem.** Without an email address in its settings, Git makes one from the name of the computer. For that it may ask a DNS server, which breaks the promise of no network calls. CI found this.
