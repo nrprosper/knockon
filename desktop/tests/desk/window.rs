@@ -390,3 +390,27 @@ fn row(part: &'static str, number: usize) -> (&'static str, usize) {
 fn choice(number: usize) -> (&'static str, usize) {
     ("choice", number)
 }
+
+#[gpui_kit::test]
+fn a_task_goes_on_with_another_agent_when_the_first_one_is_gone(cx: &mut TestAppContext) {
+    let sandbox = Sandbox::new("gone");
+    let mut screen = Screen::open(&sandbox, cx);
+    screen.write(&format!("edit {SERVICE}"));
+    screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
+    screen.click(choice(1));
+    screen.wait_for_verdict();
+
+    screen.write("crash");
+    let has = |screen: &mut Screen, text: &str| format!("{:?}", screen.said()).contains(text);
+    screen.wait_for("note", |screen| has(screen, "The agent stopped"));
+    screen.write(&format!("edit {CONTROLLER}"));
+    screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
+    assert!(has(&mut screen, "This is another agent"));
+
+    // The new one works in the same copy.
+    let copies = fs::read_dir(sandbox.copies()).unwrap();
+    assert_eq!(copies.count(), 1);
+    let copy = sandbox.copies().join("project-1");
+    let service = fs::read_to_string(copy.join(SERVICE)).unwrap();
+    assert!(service.contains("findById"));
+}
