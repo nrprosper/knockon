@@ -137,7 +137,7 @@ fn types_differ_between_versions() {
             texts: HashMap::from([(file.clone(), text)]),
             ..Version::default()
         };
-        let found = engine.types_in(&version, &[place.clone()], &Cancel::default());
+        let found = engine.types_in(&version, std::slice::from_ref(&place), &Cancel::default());
         found.unwrap().remove(0).unwrap()
     };
     let now = "(amount: number, currency?: string) => string";

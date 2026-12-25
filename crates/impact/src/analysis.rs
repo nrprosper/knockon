@@ -11,6 +11,7 @@ use crate::changes::{Change, EditedFile};
 use crate::error::ImpactError;
 use crate::files::{importers, is_code, that_mention};
 use crate::lines::nearest;
+use crate::packages::unseen;
 use crate::problems::Checker;
 use crate::reach::{Explorer, Span, Walk};
 use crate::read::read;
@@ -55,6 +56,7 @@ pub fn analyse(
         changes: &changes,
         checker: Checker::new(engine, cancel, root, &edits, &before, now.as_ref()),
         spans: vec![Vec::new(); changes.len()],
+        direct: vec![Vec::new(); changes.len()],
         checked: HashSet::new(),
         done: 0,
         total: count(changes.len() + files.len()),
@@ -67,8 +69,6 @@ pub fn analyse(
         skipped: edits.skipped,
         ..ImpactPage::default()
     });
-    run.check(files.iter().map(|file| file.path.clone()).collect())?;
-
     let old_usages = find_old_usages(engine, repository, &before, &changes, cancel)?;
     let is_harmless = compare_types(engine, &before, now.as_ref(), &changes, cancel)?;
     let mut explorer = Explorer::new(engine, cancel);
@@ -89,12 +89,15 @@ pub fn analyse(
             None => Walk::default(),
         };
         run.send_usages(change.symbol.id, &walk.direct);
+        run.direct[change.symbol.id as usize].clone_from(&walk.direct);
         run.add_spans(change, &walk, 0);
         run.add_spans(change, &holder_walk, 1);
         run.done += 1;
         run.send(ImpactPage::default());
         walks.push((walk, holder_walk, is_harmless));
     }
+    // The edited files themselves come first.
+    run.check(files.iter().map(|file| file.path.clone()).collect())?;
     let mut waiting = importers(repository, &edits, &files)?;
     waiting.extend(run.reached(&walks));
     run.check(waiting)?;
@@ -116,7 +119,13 @@ pub fn analyse(
     let is_partial = explorer.is_exhausted() || waiting.len() > MAX_FILES;
     waiting.truncate(MAX_FILES);
     run.check(waiting)?;
+    let is_noticed = |(change, walk): &(&Change, &(Walk, Walk, bool))| {
+        !walk.2 && (change.symbol.edit != EditKind::Added || change.holder.is_some())
+    };
+    let noticed = changes.iter().zip(&walks).filter(is_noticed);
+    let edited: Vec<_> = noticed.map(|(change, _)| change.file.clone()).collect();
     run.send(ImpactPage {
+        unseen_packages: unseen(engine, repository, &edited, cancel)?,
         is_partial,
         last: true,
         ..ImpactPage::default()
@@ -192,6 +201,7 @@ struct Run<'a> {
     changes: &'a [Change],
     checker: Checker<'a>,
     spans: Vec<Vec<Span>>,
+    direct: Vec<Vec<Location>>,
     checked: HashSet<PathBuf>,
     done: u32,
     total: u32,
@@ -279,7 +289,11 @@ impl Run<'_> {
         let distance = |change: &Change, spans: &[Span]| {
             let is_inside = change.file == *file && change.lines.contains(&line);
             let is_named = |name: &String| problem.message.contains(&format!("'{name}'"));
-            if is_inside || change.gone_names.iter().any(is_named) {
+            let is_changed = change.symbol.edit == EditKind::Changed;
+            let is_about = (!is_changed && is_named(&change.symbol.name))
+                || change.gone_names.iter().any(is_named);
+            let mut direct = self.direct[change.symbol.id as usize].iter();
+            if is_inside || is_about || direct.any(|usage| covers(problem, usage)) {
                 return Some(0);
             }
             let around = spans
@@ -316,6 +330,14 @@ impl Run<'_> {
         problem.end_line = problem.start.line + height;
         problem
     }
+}
+
+/// Whether the marked code of an error holds a place.
+fn covers(problem: &Problem, place: &Location) -> bool {
+    let at = (place.line, place.column);
+    place.file == problem.start.file
+        && (problem.start.line, problem.start.column) <= at
+        && at < (problem.end_line, problem.end_column)
 }
 
 fn git_scope(scope: ImpactScope) -> Scope {

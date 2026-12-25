@@ -116,6 +116,7 @@ pub struct Impact {
     pub causes: Vec<String>,
     pub base: String,
     pub is_partial: bool,
+    pub unseen: Vec<String>,
 }
 
 impl Impact {
@@ -126,6 +127,7 @@ impl Impact {
         let mut impact = Self {
             base: pages[0].base.clone(),
             is_partial: last.is_partial,
+            unseen: last.unseen_packages.clone(),
             ..Self::default()
         };
         let mut names = Vec::new();

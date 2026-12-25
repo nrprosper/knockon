@@ -196,3 +196,64 @@ fn a_renamed_parameter_property_breaks_those_who_read_it() {
     assert_eq!(found.touches, ["changed A.constructor"]);
     assert_eq!(found.causes, ["b.ts:2 A.constructor"]);
 }
+
+#[test]
+fn an_error_belongs_to_the_change_it_points_at() {
+    let project = Project::sample("two-on-one-line");
+    project.replace(
+        "src/modules/users/services/users.ts",
+        "findOne(id: number): User {",
+        "findOne(id: number): User | undefined {",
+    );
+    project.replace("src/modules/users/entities/user.ts", "email:", "address:");
+    let found = project.impact();
+    let at_orders = |cause: &&String| cause.starts_with("src/modules/orders/services/orders.ts:19");
+    let causes: Vec<_> = found.causes.iter().filter(at_orders).collect();
+    let place = "src/modules/orders/services/orders.ts:19";
+    let wanted = ["User.email", "UsersService.findOne"].map(|cause| format!("{place} {cause}"));
+    assert_eq!(causes, wanted.iter().collect::<Vec<_>>());
+    let missing = "src/modules/users/services/users.ts:11 User.address";
+    assert!(
+        found.causes.contains(&missing.to_owned()),
+        "{:?}",
+        found.causes
+    );
+}
+
+#[test]
+fn packages_that_must_be_built_first_are_named() {
+    let files = [
+        ("package.json", r#"{ "name": "all" }"#),
+        (
+            "users/package.json",
+            r#"{ "name": "@shop/users", "types": "dist/index.d.ts" }"#,
+        ),
+        ("users/tsconfig.json", "{}"),
+        (
+            "users/index.ts",
+            "export const find = (id: number) => id;\n",
+        ),
+        ("orders/tsconfig.json", "{}"),
+        (
+            "orders/index.ts",
+            "import { find } from '@shop/users';\nfind(1);\n",
+        ),
+    ];
+    let project = Project::with("packages", &files);
+    project.replace("users/index.ts", "=> id", "=> id + 1");
+    assert_eq!(project.impact().unseen, NOTHING, "its type is the same");
+    project.replace("users/index.ts", "id: number", "id: string");
+    assert_eq!(project.impact().unseen, ["@shop/users"]);
+
+    // With a path to the source, the other package sees every edit.
+    let paths = r#"{ "compilerOptions": { "paths": { "@shop/users": ["../users/index.ts"] } } }"#;
+    let files = files.map(|(name, text)| match name {
+        "orders/tsconfig.json" => (name, paths),
+        _ => (name, text),
+    });
+    let project = Project::with("linked-packages", &files);
+    project.replace("users/index.ts", "id: number", "id: string");
+    let found = project.impact();
+    assert_eq!(found.unseen, NOTHING);
+    assert_eq!(found.breaks, ["orders/index.ts:2"]);
+}

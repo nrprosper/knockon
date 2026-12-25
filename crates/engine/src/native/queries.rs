@@ -106,6 +106,20 @@ impl CodeEngine for NativeEngine {
         self.find_usages(version, places, among, cancel)
     }
 
+    fn sees(&self, from: &Path, file: &Path, cancel: &Cancel) -> Result<bool, EngineError> {
+        let projects = self.by_config(&[from.to_owned()]);
+        let Some(config) = projects.keys().next() else {
+            return Ok(false);
+        };
+        self.with_snapshot(config, |snapshot| {
+            let project = project_of(snapshot, config);
+            let mut params = json!({ "snapshot": snapshot["snapshot"], "project": project });
+            params["file"] = json!(file);
+            let found = self.api.request("getSourceFile", &params, cancel)?;
+            Ok(!found.is_null())
+        })
+    }
+
     fn types_in(
         &self,
         version: &Version,

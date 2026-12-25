@@ -82,6 +82,29 @@ impl CodeEngine for FakeEngine {
         Ok(vec![Vec::new(); texts.len()])
     }
 
+    fn usages_in(
+        &self,
+        _: &Version,
+        places: &[Position],
+        _: &[PathBuf],
+        _: &Cancel,
+    ) -> Result<Vec<Vec<Location>>, EngineError> {
+        Ok(vec![Vec::new(); places.len()])
+    }
+
+    fn types_in(
+        &self,
+        _: &Version,
+        places: &[Position],
+        _: &Cancel,
+    ) -> Result<Vec<Option<String>>, EngineError> {
+        Ok(vec![None; places.len()])
+    }
+
+    fn sees(&self, _: &Path, _: &Path, _: &Cancel) -> Result<bool, EngineError> {
+        Ok(true)
+    }
+
     fn problems_in(
         &self,
         _: &Version,

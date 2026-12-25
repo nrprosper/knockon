@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use knockon_git::{Edits, GitError, Repository};
 
 use crate::changes::EditedFile;
+use crate::packages::package_of;
 use crate::source::Source;
 
 const CODE: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
@@ -41,7 +42,7 @@ pub fn that_mention(
     Ok(code_in(repository, found))
 }
 
-fn code_in(repository: &Repository, files: Vec<PathBuf>) -> Vec<PathBuf> {
+pub fn code_in(repository: &Repository, files: Vec<PathBuf>) -> Vec<PathBuf> {
     let code = files.into_iter().filter(|file| is_code(file));
     code.map(|file| repository.root().join(file)).collect()
 }
@@ -70,7 +71,7 @@ fn ways_to_import(root: &Path, file: &Path) -> Vec<String> {
         if let Some(name) = folder_name {
             names.extend([format!("/{name}"), format!("@{name}")]);
         }
-        names.extend(package_name(root, folder));
+        names.extend(package_of(root, folder).map(|package| package.name));
         let own_folder = ["from '.", "from '..", "from \".", "from \"..", "/.."];
         names.extend(own_folder.map(str::to_owned));
     }
@@ -80,15 +81,6 @@ fn ways_to_import(root: &Path, file: &Path) -> Vec<String> {
             ["'", "\"", "/'", "/\"", ".js'", ".js\""].map(|end| format!("{name}{end}"))
         })
         .collect()
-}
-
-fn package_name(root: &Path, folder: &Path) -> Option<String> {
-    let package = folder
-        .ancestors()
-        .find_map(|folder| std::fs::read_to_string(root.join(folder).join("package.json")).ok())?;
-    let (_, rest) = package.split_once("\"name\"")?;
-    let name = rest.split('"').nth(1)?;
-    Some(name.to_owned())
 }
 
 #[cfg(test)]

@@ -31,6 +31,8 @@ pub struct ImpactPage {
     pub skipped: u32,
     /// The change reaches further than was followed.
     pub is_partial: bool,
+    /// Edited packages that others only see as they were last built.
+    pub unseen_packages: Vec<String>,
     pub last: bool,
 }
 

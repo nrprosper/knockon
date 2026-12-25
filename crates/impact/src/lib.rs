@@ -5,6 +5,7 @@ mod changes;
 mod error;
 mod files;
 mod lines;
+mod packages;
 mod problems;
 mod reach;
 mod read;

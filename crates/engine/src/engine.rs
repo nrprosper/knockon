@@ -136,6 +136,9 @@ pub trait CodeEngine: Send + Sync {
         cancel: &Cancel,
     ) -> Result<Vec<Option<String>>, EngineError>;
 
+    /// Whether the project of one file reads another file itself, and not what was built from it.
+    fn sees(&self, from: &Path, file: &Path, cancel: &Cancel) -> Result<bool, EngineError>;
+
     /// Checks every project. This can take a while and a lot of memory.
     fn all_problems(
         &self,
