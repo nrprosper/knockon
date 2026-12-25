@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "tools/bench"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nrprosper/knockon"
+publish = false
+
+[workspace.dependencies]
+knockon-client = { path = "crates/client" }
+knockon-daemon = { path = "crates/daemon" }
+knockon-engine = { path = "crates/engine" }
+knockon-protocol = { path = "crates/protocol" }
+knockon-tui = { path = "crates/tui" }
+
+crossterm = "=0.29.0"
+insta = "=1.49.0"
+notify = "=9.0.1"
+ratatui = "=0.30.2"
+rustix = "=1.1.7"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "1"
+tokio = "=1.55.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
