@@ -150,6 +150,9 @@ mod tests {
             text.finish(),
             "0.ts\n  1:\n  2:\n  … and 3 more in 2 files\n"
         );
+        let mut text = Text::new(&project, Some(4));
+        text.list(&places, |text, place| text.line(place.line.to_string()));
+        assert_eq!(text.finish(), "1\n2\n3\n4\n  … and 1 more\n");
         let mut text = Text::new(&project, Some(5));
         text.list(&places, |text, place| text.line(place.line.to_string()));
         assert_eq!(text.finish(), "1\n2\n3\n4\n5\n");
