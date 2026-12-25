@@ -6,7 +6,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 
 ![Two edits, the ten errors they cause, and the routes and tests that run them](docs/images/impact.png)
 
-> **Status: early development.** Today it shows what your edits break, NestJS apps included, beside a fast Git interface, search, definitions, usages and type errors. Next comes refactoring.
+> **Status: early development.** Today it shows what your edits break, NestJS apps included, and renames, moves and changes parameters after a preview. Next comes running scripts and tests.
 
 ## Roadmap
 
@@ -17,7 +17,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 | 2. Intelligence | File and symbol search, definition, usages, type errors | In review |
 | 3. Impact | Usages, new type errors and affected tests for each change | In review |
 | 4. NestJS | Module graph, DI providers, routes, guards | In review |
-| 5. Refactoring | Rename, move, change signature | Planned |
+| 5. Refactoring | Rename, move, change signature | In review |
 | 6. Run | Scripts, tests, terminal panes | Planned |
 | 7. Agents | CLI and MCP server for coding agents | Planned |
 
@@ -53,6 +53,7 @@ target/release/knockon ~/code/my-nest-app
 | `b` | Who changed each line |
 | `Enter` | Open what is selected: code at a line of a diff, a commit, or a branch after a preview |
 | `N` | New branch, from the branches screen |
+| `U` | Undo the last refactoring, after a preview |
 | `?` `r` `q` | All keys, refresh, quit |
 
 ### What your edits break
@@ -83,6 +84,18 @@ Press `6` for the app itself. `a` goes from routes to modules to providers, `/` 
 
 knockon reads all this from the code and never runs it. A module that is put together while the app runs is marked *partly known*, and nothing is reported as missing from it.
 
+### Refactoring
+
+With the cursor on a name in a file, press `R` to rename it, `P` to change its parameters or `M` to move the file. Here a rename would break the code that builds a user, and you see that before anything is written:
+
+![A rename as a diff, and the two errors that it would cause](docs/images/rename.png)
+
+- **Rename** follows a name through barrels, aliases, destructuring and tests. It warns when the new name already means something else somewhere.
+- **Move** a file or a whole folder. Imports follow, and so do the paths in `jest.mock`, `vi.mock` and `import()`.
+- **Parameters** can be added, removed, reordered and reworded. Every call is updated, and you say what existing calls pass for a new one.
+
+Only `y` writes the changes. `U` takes the last one back, also after a restart, and refuses if you edited those files since. Names in comments, strings and other kinds of files stay as they are. Files that still mention a moved path are listed.
+
 ### Reading code
 
 ![Changed files on the left, and the diff of the selected one on the right](docs/images/changes.png)
@@ -94,6 +107,7 @@ In a file, `h` and `l` move from name to name:
 | `Enter` | Go to the definition. On the definition itself, show the usages |
 | `u` `i` | Usages, implementations |
 | `o` | Everything declared in this file |
+| `R` `M` `P` | Rename, move the file or its folder, change parameters |
 | `Esc` | Back |
 
 ![Every usage of a method, with the code beside it](docs/images/usages.png)

@@ -2,6 +2,30 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-25: A refactoring is a plan before it is an edit
+
+**Decision.** Rename, move and new parameters all produce the same thing: a plan with the old and new text of each file. It is shown as a diff, checked in memory for what it would break, and written only after `y`. Undo is a plan as well.
+
+**Why `y`.** `Enter` asks for the preview, so a second `Enter` by accident must not write it.
+
+**Undo** compares files with the plan and refuses when they changed since. It is saved before anything is written, so a full disk can't leave a change that can't be undone.
+
+**Not chosen:** undoing with Git. That would mix with the user's own uncommitted work.
+
+## 2026-12-25: Follow names through barrels
+
+**Problem.** Asked to rename `User` to `Client`, the engine edits a barrel to `export { Client as User }` and stops. That is safe, but the old name lives on in every file behind it. The engine has a setting for this, which then breaks shorthand properties such as `{ user }`.
+
+**Decision.** knockon keeps the safe setting. Where the engine wants to add such an alias, it writes the new name and asks again from that place.
+
+**Known limit.** If the project is a library, programs outside it that import the old name aren't visible.
+
+## 2026-12-25: Change parameters without the engine
+
+**Finding.** Neither engine can change a signature. The native one does find all calls, `new` and `super` included, and everything that shares the method through an interface or a base class.
+
+**Decision.** knockon edits the lists itself, from the syntax tree. What can't be decided is refused or noted, never guessed: overloads, a parameter called `this`, a function passed on without a call, or a removed argument that does something, such as `next()`.
+
 ## 2026-12-25: Read a NestJS app from its code
 
 **Choice.** Starting the app would give exact answers, but it runs the project's code and needs its database, its secrets and every package. Reading decorators by text is simple, but misses what lists are built from. knockon reads the syntax and follows values and names.
