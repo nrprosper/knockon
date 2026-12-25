@@ -623,6 +623,7 @@ version = "0.1.0"
 dependencies = [
  "knockon-client",
  "knockon-engine",
+ "knockon-git",
  "knockon-protocol",
  "notify",
  "rustix",
@@ -635,6 +636,10 @@ dependencies = [
  "knockon-protocol",
  "serde_json",
 ]
+
+[[package]]
+name = "knockon-git"
+version = "0.1.0"
 
 [[package]]
 name = "knockon-protocol"
@@ -650,6 +655,7 @@ version = "0.1.0"
 dependencies = [
  "insta",
  "knockon-client",
+ "knockon-git",
  "knockon-protocol",
  "ratatui",
 ]

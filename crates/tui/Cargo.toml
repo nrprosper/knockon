@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 knockon-client.workspace = true
+knockon-git.workspace = true
 knockon-protocol.workspace = true
 ratatui.workspace = true
 
