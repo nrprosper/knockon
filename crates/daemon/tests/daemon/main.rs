@@ -4,11 +4,13 @@ mod refactors;
 mod replace;
 mod support;
 
+use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use knockon_client::ClientEvent;
@@ -136,6 +138,21 @@ fn only_one_daemon_serves_a_project() {
         Exit::AlreadyRunning
     );
     assert!(started.elapsed() < WAIT);
+    project.connect().wait_until_ready();
+}
+
+#[test]
+fn waits_for_a_daemon_that_is_just_stopping() {
+    let project = Project::new();
+    fs::create_dir_all(&project.endpoint.directory).unwrap();
+    let private = fs::Permissions::from_mode(0o700);
+    fs::set_permissions(&project.endpoint.directory, private).unwrap();
+    // Its socket is gone already, but its lock isn't.
+    let lock = File::create(&project.endpoint.lock).unwrap();
+    lock.lock().unwrap();
+    project.serve(FakeEngine::default(), LONG);
+    thread::sleep(Duration::from_millis(100));
+    drop(lock);
     project.connect().wait_until_ready();
 }
 

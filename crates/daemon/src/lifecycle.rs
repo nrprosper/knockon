@@ -3,10 +3,15 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use knockon_protocol::Endpoint;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
+
+const PATIENCE: Duration = Duration::from_secs(1);
+const TICK: Duration = Duration::from_millis(5);
 
 /// The socket of a running daemon. The lock is held for as long as this lives.
 pub struct Claim {
@@ -25,10 +30,19 @@ impl Claim {
             .write(true)
             .mode(0o600)
             .open(&endpoint.lock)?;
-        match flock(&lock, FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => {}
-            Err(Errno::WOULDBLOCK) => return Ok(None),
-            Err(error) => return Err(error.into()),
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            match flock(&lock, FlockOperation::NonBlockingLockExclusive) {
+                Ok(()) => break,
+                // Without a socket, the other daemon is only just starting or stopping.
+                Err(Errno::WOULDBLOCK)
+                    if !endpoint.socket.exists() && Instant::now() < deadline =>
+                {
+                    thread::sleep(TICK);
+                }
+                Err(Errno::WOULDBLOCK) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            }
         }
         remove_if_present(&endpoint.socket)?;
         let listener = UnixListener::bind(&endpoint.socket)?;
