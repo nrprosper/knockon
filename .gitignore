@@ -1,8 +1,32 @@
+# Build output, the downloaded engine, benchmark repos and results
 /target/
 node_modules/
 dist/
-*.log
+*.tsbuildinfo
+
+# Test and profiling leftovers
 *.snap.new
+*.profraw
+*.pprof
+perf.data*
+flamegraph.svg
+coverage/
+
+# Logs and local settings
+*.log
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Keys
+*.pem
+*.key
+
+# Editors and systems
 .idea/
 .vscode/
-.env*
+*.iml
+*.swp
+*~
+.DS_Store
