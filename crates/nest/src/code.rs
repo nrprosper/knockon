@@ -127,7 +127,7 @@ impl File {
                 };
                 found.insert(local.text(), import);
             };
-            let Some(clause) = import.parts().find(|part| part.kind() == Kind::Other) else {
+            let Some(clause) = import.part(Kind::ImportClause) else {
                 continue;
             };
             if let Some(name) = clause.part(Kind::Name) {

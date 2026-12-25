@@ -321,3 +321,13 @@ fn another_type_with_the_same_name_is_a_change() {
     project.replace("load.ts", "(): a.User", "(): b.User");
     assert_eq!(project.impact().breaks, ["use.ts:3"]);
 }
+
+#[test]
+fn an_old_error_on_an_edited_line_is_not_new() {
+    let text = "nowhere();\nnowhere();\nnowhere();\nnowhere(1);\n";
+    let project = Project::with("same-errors", &[("a.ts", text)]);
+    project.replace("a.ts", "nowhere(1);", "nowhere(2);");
+    assert_eq!(project.impact().breaks, [""; 0]);
+    project.replace("a.ts", "nowhere(2);", "nowhere(2);\nnowhere(3);");
+    assert_eq!(project.impact().breaks.len(), 1);
+}
