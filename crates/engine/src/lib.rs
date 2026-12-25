@@ -7,6 +7,8 @@ pub mod native;
 mod skipped;
 
 pub use cancel::Cancel;
-pub use engine::{ChangeKind, CodeEngine, FileChange, OnProgress, Position};
+pub use engine::{
+    ChangeKind, CodeEngine, FileChange, FoundSymbols, OnProblems, OnProgress, Position,
+};
 pub use error::EngineError;
 pub use skipped::is_skipped;

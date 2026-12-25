@@ -1,11 +1,21 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use knockon_protocol::Location;
+use knockon_protocol::{Location, OutlineSymbol, Problem, Symbol};
 
 use crate::{Cancel, EngineError};
 
 /// Reports how many parts of the project are loaded, out of how many.
 pub type OnProgress = Box<dyn Fn(u32, u32) + Send>;
+
+/// Receives the problems of one more project, how many are checked, and out of how many.
+pub type OnProblems<'a> = dyn FnMut(Vec<Problem>, u32, u32) + 'a;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundSymbols {
+    /// The best match comes first.
+    pub symbols: Vec<Symbol>,
+    pub is_partial: bool,
+}
 
 /// Lines and columns count from 1, and columns count UTF-16 units.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +43,37 @@ pub trait CodeEngine: Send + Sync {
 
     /// Finds every place that uses the symbol, including its declaration.
     fn usages(&self, position: &Position, cancel: &Cancel) -> Result<Vec<Location>, EngineError>;
+
+    /// An import leads to the original declaration, also through other files.
+    fn definition(
+        &self,
+        position: &Position,
+        cancel: &Cancel,
+    ) -> Result<Vec<Location>, EngineError>;
+
+    fn implementations(
+        &self,
+        position: &Position,
+        cancel: &Cancel,
+    ) -> Result<Vec<Location>, EngineError>;
+
+    /// The type and documentation of the symbol, or nothing when there is no symbol.
+    fn describe(&self, position: &Position, cancel: &Cancel)
+    -> Result<Option<String>, EngineError>;
+
+    fn symbols(&self, text: &str, cancel: &Cancel) -> Result<FoundSymbols, EngineError>;
+
+    fn outline(&self, file: &Path, cancel: &Cancel) -> Result<Vec<OutlineSymbol>, EngineError>;
+
+    /// Syntax and type errors in one file.
+    fn problems(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError>;
+
+    /// Checks every project. This can take a while and a lot of memory.
+    fn all_problems(
+        &self,
+        cancel: &Cancel,
+        on_problems: &mut OnProblems<'_>,
+    ) -> Result<(), EngineError>;
 
     fn files_changed(&self, changes: &[FileChange]) -> Result<(), EngineError>;
 }

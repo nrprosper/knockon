@@ -1,0 +1,168 @@
+use std::collections::HashSet;
+use std::path::Path;
+
+use knockon_protocol::{Location, OutlineSymbol, Problem};
+use serde_json::{Value, json};
+
+use super::engine::{NativeEngine, count};
+use super::{answers, problems, symbols, uri};
+use crate::{
+    Cancel, ChangeKind, CodeEngine, EngineError, FileChange, FoundSymbols, OnProblems, Position,
+};
+
+impl CodeEngine for NativeEngine {
+    fn file_count(&self) -> u32 {
+        self.files
+    }
+
+    fn usages(&self, position: &Position, cancel: &Cancel) -> Result<Vec<Location>, EngineError> {
+        let mut params = place(position)?;
+        params["context"] = json!({ "includeDeclaration": true });
+        let found = self
+            .server
+            .request("textDocument/references", &params, cancel)?;
+        Ok(answers::locations(&found))
+    }
+
+    fn definition(
+        &self,
+        position: &Position,
+        cancel: &Cancel,
+    ) -> Result<Vec<Location>, EngineError> {
+        let found = self
+            .server
+            .request("textDocument/definition", &place(position)?, cancel)?;
+        Ok(answers::locations(&found))
+    }
+
+    fn implementations(
+        &self,
+        position: &Position,
+        cancel: &Cancel,
+    ) -> Result<Vec<Location>, EngineError> {
+        let found =
+            self.server
+                .request("textDocument/implementation", &place(position)?, cancel)?;
+        Ok(answers::locations(&found))
+    }
+
+    fn describe(
+        &self,
+        position: &Position,
+        cancel: &Cancel,
+    ) -> Result<Option<String>, EngineError> {
+        let found = self
+            .server
+            .request("textDocument/hover", &place(position)?, cancel)?;
+        let text = found["contents"]["value"].as_str().map(str::trim);
+        Ok(text.filter(|text| !text.is_empty()).map(str::to_owned))
+    }
+
+    fn symbols(&self, text: &str, cancel: &Cancel) -> Result<FoundSymbols, EngineError> {
+        let found = self
+            .server
+            .request("workspace/symbol", &json!({ "query": text }), cancel)?;
+        Ok(FoundSymbols {
+            is_partial: answers::items(&found).count() >= symbols::SERVER_LIMIT,
+            symbols: symbols::ranked(&found, text),
+        })
+    }
+
+    fn outline(&self, file: &Path, cancel: &Cancel) -> Result<Vec<OutlineSymbol>, EngineError> {
+        let found = self
+            .server
+            .request("textDocument/documentSymbol", &document(file)?, cancel)?;
+        Ok(symbols::outline(file, &found))
+    }
+
+    fn problems(&self, file: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError> {
+        if !problems::is_code(file) || !file.is_file() {
+            return Ok(Vec::new());
+        }
+        let found = self
+            .server
+            .request("textDocument/diagnostic", &document(file)?, cancel)?;
+        Ok(problems::in_file(file, &found))
+    }
+
+    fn all_problems(
+        &self,
+        cancel: &Cancel,
+        on_problems: &mut OnProblems<'_>,
+    ) -> Result<(), EngineError> {
+        let configs = self.configs();
+        let total = count(configs.len());
+        on_problems(Vec::new(), 0, total);
+        let mut seen = HashSet::new();
+        for (done, config) in configs.iter().enumerate() {
+            let mut found = self.problems_of(config, cancel)?;
+            // A file that belongs to two projects is checked twice.
+            found.retain(|problem| seen.insert((problem.start.clone(), problem.code)));
+            on_problems(found, count(done) + 1, total);
+        }
+        Ok(())
+    }
+
+    fn files_changed(&self, changes: &[FileChange]) -> Result<(), EngineError> {
+        self.adjust_changed(changes)?;
+        let messages: Vec<_> = changes
+            .iter()
+            .map(|change| json!({ "uri": uri::from_path(&change.file), "type": change_type(change.kind) }))
+            .collect();
+        self.server.notify(
+            "workspace/didChangeWatchedFiles",
+            &json!({ "changes": messages }),
+        )?;
+        self.update_shortened(changes)
+    }
+}
+
+impl NativeEngine {
+    fn problems_of(&self, config: &Path, cancel: &Cancel) -> Result<Vec<Problem>, EngineError> {
+        self.with_snapshot(config, |snapshot| {
+            let project = answers::items(&snapshot["projects"])
+                .find(|project| project["configFileName"].as_str() == config.to_str());
+            let Some(project) = project else {
+                return Ok(Vec::new());
+            };
+            let params = json!({ "snapshot": snapshot["snapshot"], "project": project["handle"] });
+            let mut problems = Vec::new();
+            for method in ["getSyntacticDiagnostics", "getSemanticDiagnostics"] {
+                let found = self.api.request(method, &params, cancel)?;
+                problems.extend(problems::in_project(&found));
+            }
+            problems.sort_unstable();
+            Ok(problems)
+        })
+    }
+}
+
+fn place(position: &Position) -> Result<Value, EngineError> {
+    let mut params = document(&position.file)?;
+    let (Some(line), Some(character)) =
+        (position.line.checked_sub(1), position.column.checked_sub(1))
+    else {
+        return Err(EngineError::InvalidPosition(
+            "lines and columns start at 1".to_owned(),
+        ));
+    };
+    params["position"] = json!({ "line": line, "character": character });
+    Ok(params)
+}
+
+fn document(file: &Path) -> Result<Value, EngineError> {
+    if !file.is_absolute() {
+        return Err(EngineError::InvalidPosition(
+            "the file path must be absolute".to_owned(),
+        ));
+    }
+    Ok(json!({ "textDocument": { "uri": uri::from_path(file) } }))
+}
+
+fn change_type(kind: ChangeKind) -> u8 {
+    match kind {
+        ChangeKind::Created => 1,
+        ChangeKind::Changed => 2,
+        ChangeKind::Deleted => 3,
+    }
+}
