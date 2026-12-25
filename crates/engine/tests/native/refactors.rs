@@ -93,3 +93,21 @@ fn a_file_that_only_exists_in_a_version_is_checked() {
     let codes: Vec<_> = problems.unwrap().iter().map(|found| found.code).collect();
     assert_eq!(codes, [2307]);
 }
+
+// The engine gets a fixed list of files here, because both projects claim the folder.
+#[test]
+fn a_new_file_in_a_shared_folder_is_checked_too() {
+    let files = [
+        ("lib/tsconfig.json", "{}"),
+        ("lib/user.ts", USER),
+        ("main.ts", MAIN),
+    ];
+    let (root, engine) = project("new-shared-file", "{}", &files);
+    let file = root.join("lib/new.ts");
+    let mut version = Version::default();
+    let text = "import { User } from './nowhere';\nvoid User;\n".to_owned();
+    version.texts.insert(file.clone(), text);
+    let problems = engine.problems_in(&version, &[file], &Cancel::default());
+    let codes: Vec<_> = problems.unwrap().iter().map(|found| found.code).collect();
+    assert_eq!(codes, [2307]);
+}

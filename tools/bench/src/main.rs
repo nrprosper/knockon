@@ -11,6 +11,7 @@ mod interface;
 mod memory;
 mod nest;
 mod pty;
+mod refactor;
 mod report;
 mod symbols;
 mod usages;
@@ -21,7 +22,7 @@ use std::{env, io};
 
 use report::Report;
 
-const HELP: &str = "Usage: knockon-bench <ui | git | usages | code | problems | impact | nest> <PROJECT> [--json FILE]";
+const HELP: &str = "Usage: knockon-bench <ui | git | usages | code | problems | impact | nest | refactor> <PROJECT> [--json FILE]";
 
 fn main() -> ExitCode {
     match run() {
@@ -54,6 +55,7 @@ fn run() -> io::Result<bool> {
         "code" => code::measure(&project, &mut report)?,
         "impact" => impact::measure(&project, &mut report)?,
         "nest" => nest::measure(&project, &mut report)?,
+        "refactor" => refactor::measure(&project, &mut report)?,
         "problems" => code::measure_problems(&project, &mut report)?,
         "usages" => usages::measure(&project, &mut report)?,
         _ => return Err(io::Error::other(HELP)),
