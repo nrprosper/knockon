@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use knockon_engine::{Cancel, CodeEngine, EngineError, Position, Version};
 use knockon_git::Repository;
-use knockon_impact::{ImpactError, analyse};
+use knockon_impact::analyse;
 use knockon_nest::Nest;
 use knockon_protocol::{Location, NestPage, Problem, ProblemsPage, Query, Response, UsagesPage};
 
+use crate::error::AnswerError;
 use crate::state::Shared;
 
 const PAGE_SIZE: usize = 200;
@@ -18,7 +19,7 @@ pub fn answer(
     query: Query,
     cancel: &Cancel,
     respond: &impl Fn(Response),
-) -> Result<(), ImpactError> {
+) -> Result<(), AnswerError> {
     let engine = || shared.engine().ok_or(EngineError::NotReady);
     match query {
         Query::Status => {
@@ -72,9 +73,9 @@ pub fn answer(
         Query::Impact { scope } => {
             let engine = engine()?;
             let repository = Repository::new(shared.root.clone());
-            return analyse(engine.as_ref(), &repository, scope, cancel, &|page| {
+            analyse(engine.as_ref(), &repository, scope, cancel, &|page| {
                 respond(Response::Impact(Box::new(page)));
-            });
+            })?;
         }
         Query::Nest => {
             let engine = engine()?;
@@ -82,6 +83,23 @@ pub fn answer(
             let now = Version::default();
             let nest = knockon_nest::read(engine.as_ref(), &repository, &now, cancel)?;
             send_nest(nest, respond);
+        }
+        Query::Rename { .. }
+        | Query::Move { .. }
+        | Query::Signature { .. }
+        | Query::ChangeSignature { .. }
+        | Query::Undo => {
+            let engine = engine()?;
+            let repository = Repository::new(shared.root.clone());
+            let refactors = &shared.refactors;
+            refactors.plan(engine.as_ref(), &repository, query, cancel, respond)?;
+        }
+        Query::Apply { plan } => {
+            let repository = Repository::new(shared.root.clone());
+            let applied = shared
+                .refactors
+                .apply(engine()?.as_ref(), &repository, plan)?;
+            respond(Response::Applied(applied));
         }
         Query::Trust => respond(Response::Trust {
             typescript: engine()?.other_typescript(),
@@ -100,6 +118,10 @@ pub fn answer(
         }
     }
     Ok(())
+}
+
+pub fn at(file: PathBuf, line: u32, column: u32) -> Position {
+    Position { file, line, column }
 }
 
 fn send_usages(
@@ -173,7 +195,7 @@ fn page(problems: Vec<Problem>, checked: u32, total: u32) -> Response {
     })
 }
 
-fn count(length: usize) -> u32 {
+pub fn count(length: usize) -> u32 {
     u32::try_from(length).unwrap_or(u32::MAX)
 }
 

@@ -18,6 +18,7 @@ pub fn run(root: PathBuf) -> io::Result<()> {
     let state = state_directory().ok_or_else(|| io::Error::other("HOME isn't set"))?;
     let options = Options {
         trust_file: state.join("knockon/trust").join(&endpoint.name),
+        history_file: state.join("knockon/refactors").join(&endpoint.name),
         root: root.clone(),
         endpoint,
         idle_timeout: idle_timeout()?,

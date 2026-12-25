@@ -3,9 +3,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use knockon_engine::{Cancel, EngineError};
-use knockon_impact::ImpactError;
-use knockon_protocol::{ErrorKind, Failure, Query, RequestId, Response, ServerMessage};
+use knockon_engine::Cancel;
+use knockon_protocol::{Query, RequestId, Response, ServerMessage};
 
 use crate::answers::answer;
 use crate::state::Shared;
@@ -39,7 +38,7 @@ impl Queries {
                 let _ = outgoing.send(ServerMessage::Response { id, response });
             };
             if let Err(error) = answer(&shared, query, &cancel, &respond) {
-                respond(Response::Failed(failure(&error)));
+                respond(Response::Failed((&error).into()));
             }
             running
                 .lock()
@@ -58,26 +57,5 @@ impl Queries {
 
     fn with_running<T>(&self, action: impl FnOnce(&mut HashMap<RequestId, Cancel>) -> T) -> T {
         action(&mut self.running.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-}
-
-fn failure(error: &ImpactError) -> Failure {
-    let kind = match error {
-        ImpactError::Git(_) => ErrorKind::InvalidRequest,
-        ImpactError::Engine(error) => kind(error),
-    };
-    Failure {
-        error: kind,
-        message: error.to_string(),
-    }
-}
-
-fn kind(error: &EngineError) -> ErrorKind {
-    match error {
-        EngineError::Cancelled => ErrorKind::Cancelled,
-        EngineError::NotReady => ErrorKind::NotReady,
-        EngineError::NotAllowed => ErrorKind::NotAllowed,
-        EngineError::InvalidPosition(_) => ErrorKind::InvalidRequest,
-        EngineError::Stopped | EngineError::Io(_) | EngineError::Reported(_) => ErrorKind::Engine,
     }
 }
