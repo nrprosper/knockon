@@ -1,6 +1,7 @@
 //! Questions from the command line, answered as text or JSON.
 
 mod arguments;
+mod hook;
 mod output;
 
 use std::io::{self, IsTerminal, Write};
@@ -24,7 +25,7 @@ pub fn run(
 ) -> Result<Outcome, AskError> {
     output::wait_until_ready(connection)?;
     let is_json = request.is_json;
-    let answer = ask(request.question, project, connection)?;
+    let answer = ask(hook::widen(request.question), project, connection)?;
     if is_json {
         output::print(&format!("{:#}\n", answer.json(project)));
     } else {

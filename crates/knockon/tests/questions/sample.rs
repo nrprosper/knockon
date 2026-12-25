@@ -39,16 +39,23 @@ impl Sample {
     }
 
     pub fn git(&self, arguments: &[&str]) -> String {
-        let git = Command::new("git")
-            .arg("-C")
+        let git = self.git_command(arguments).output().unwrap();
+        assert!(git.status.success(), "{git:?}");
+        String::from_utf8(git.stdout).unwrap()
+    }
+
+    /// Git with the surroundings that a hook needs to find the right daemon.
+    pub fn git_command(&self, arguments: &[&str]) -> Command {
+        let mut git = Command::new("git");
+        for (name, value) in shared::knockon(&self.folder).get_envs() {
+            git.env(name, value.unwrap());
+        }
+        git.arg("-C")
             .arg(&self.root)
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
             .args(["-c", "commit.gpgsign=false"])
-            .args(arguments)
-            .output()
-            .unwrap();
-        assert!(git.status.success(), "{git:?}");
-        String::from_utf8(git.stdout).unwrap()
+            .args(arguments);
+        git
     }
 
     pub fn commit(&self) {

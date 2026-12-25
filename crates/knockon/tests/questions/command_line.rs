@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::time::Instant;
 
 use knockon_protocol::{ClientMessage, Query};
@@ -144,6 +146,50 @@ fn runs_the_projects_own_typescript_only_when_allowed() {
     {
         assert!(Instant::now() < deadline, "it was never asked");
     }
+}
+
+#[test]
+fn a_hook_stops_every_kind_of_broken_commit() {
+    let sample = Sample::new("cli-hook");
+    let label = &labels("changes")[0];
+    let file = text(label, "file");
+    let hook = sample.root.join(".git/hooks/pre-commit");
+    let program = env!("CARGO_BIN_EXE_knockon");
+    fs::write(
+        &hook,
+        format!("#!/bin/sh\nexec '{program}' impact --staged\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let commit = |more: &[&str]| {
+        let words = [&["commit", "--message", "fix: users"], more].concat();
+        let commit = sample.git_command(&words).output().unwrap();
+        (
+            commit.status.success(),
+            String::from_utf8(commit.stderr).unwrap(),
+        )
+    };
+
+    sample.replace(file, text(label, "replace"), text(label, "with"));
+    // The first one also starts the daemon.
+    for more in [&["--all"][..], &[file]] {
+        let (is_done, said) = commit(more);
+        assert!(!is_done && said.contains("TS2532"), "{more:?}: {said}");
+        assert!(said.contains("every uncommitted edit is checked"), "{said}");
+    }
+    sample.git(&["add", "--all"]);
+    let (is_done, said) = commit(&[]);
+    assert!(!is_done && !said.contains("every uncommitted"), "{said}");
+
+    sample.replace(file, text(label, "with"), text(label, "replace"));
+    sample.replace(
+        file,
+        "return this.findOne(id).email;",
+        "return `${this.findOne(id).email}`;",
+    );
+    sample.git(&["add", "--all"]);
+    let (is_done, said) = commit(&[]);
+    assert!(is_done, "{said}");
 }
 
 #[test]
