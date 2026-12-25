@@ -8,6 +8,9 @@ pub const LEAD: &str = "--lead-terminal";
 pub enum Command {
     Open(Option<PathBuf>),
     Daemon(Option<PathBuf>),
+    /// Answers a coding agent over its input and output.
+    Mcp(Option<PathBuf>),
+    Ask(knockon_cli::Request),
     /// Runs a program as the leader of a new terminal. Only knockon itself asks for it.
     Lead(Vec<OsString>),
     Help,
@@ -19,7 +22,14 @@ pub fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command, Strin
     if arguments.next_if(|argument| argument == LEAD).is_some() {
         return Ok(Command::Lead(arguments.collect()));
     }
-    let is_daemon = arguments.next_if(|argument| argument == "daemon").is_some();
+    if arguments.next_if(|argument| argument == "help").is_some() {
+        return Ok(Command::Help);
+    }
+    if arguments.peek().is_some_and(knockon_cli::is_command) {
+        return Ok(knockon_cli::parse(arguments)?.map_or(Command::Help, Command::Ask));
+    }
+    let is_server = |argument: &OsString| argument == "daemon" || argument == "mcp";
+    let server = arguments.next_if(is_server);
     let mut folder = None;
     for argument in arguments {
         match argument.to_str() {
@@ -32,10 +42,10 @@ pub fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command, Strin
             _ => folder = Some(argument.into()),
         }
     }
-    Ok(if is_daemon {
-        Command::Daemon(folder)
-    } else {
-        Command::Open(folder)
+    Ok(match server {
+        Some(name) if name == "mcp" => Command::Mcp(folder),
+        Some(_) => Command::Daemon(folder),
+        None => Command::Open(folder),
     })
 }
 
@@ -56,6 +66,13 @@ mod tests {
             Ok(Command::Daemon(Some("app".into())))
         );
         assert_eq!(parsed(&["daemon", "--help"]), Ok(Command::Help));
+        assert_eq!(parsed(&["mcp"]), Ok(Command::Mcp(None)));
+        assert!(matches!(parsed(&["usages", "a"]), Ok(Command::Ask(_))));
+        assert_eq!(parsed(&["usages", "--help"]), Ok(Command::Help));
+        assert_eq!(
+            parsed(&["./usages"]),
+            Ok(Command::Open(Some("./usages".into())))
+        );
         assert_eq!(parsed(&["-V"]), Ok(Command::Version));
         let words = vec!["ls".into(), "--help".into()];
         assert_eq!(parsed(&[LEAD, "ls", "--help"]), Ok(Command::Lead(words)));
