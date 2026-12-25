@@ -7,7 +7,7 @@ sha512=LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrj
 url=https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-$version.tgz
 
 cd "$(dirname "$0")/.."
-if [[ "$(cat target/engine/version 2>/dev/null)" == "$version" ]]; then
+if [[ "$(cat target/engine/version 2>/dev/null)" == "$version" && -f target/engine/LICENSE ]]; then
   echo "TypeScript $version is already in target/engine"
   exit 0
 fi
@@ -24,6 +24,7 @@ if [[ "$(openssl dgst -sha512 -binary "$archive" | base64 --wrap=0)" != "$sha512
 fi
 
 tar --extract --gzip --file "$archive" --directory "$unpacked" --strip-components=2 package/lib
+tar --extract --gzip --file "$archive" --directory "$unpacked" --strip-components=1 package/LICENSE package/NOTICE.txt
 echo "$version" > "$unpacked/version"
 rm -rf target/engine
 mv "$unpacked" target/engine
