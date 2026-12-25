@@ -128,7 +128,7 @@ fn opens_the_editor_at_the_first_change() {
         file: PathBuf::from("src/users.ts"),
         line,
     };
-    assert_eq!(user.opened, [edit(3), edit(25)]);
+    assert_eq!(user.opened, [edit(3), edit(28)]);
 }
 
 #[test]

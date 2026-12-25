@@ -106,7 +106,10 @@ impl Document {
             Row::Title(_) | Row::Text(_) => return None,
             Row::File(file) => (self.diff.files.get(*file)?, 1),
             Row::Line(line) => {
-                let number = self.diff.new_line_near(*line).unwrap_or(1);
+                let number = self
+                    .diff
+                    .new_line_near(self.changed_line(*line))
+                    .unwrap_or(1);
                 (self.diff.file_at(*line)?, number.max(1))
             }
         };
@@ -164,6 +167,20 @@ impl Document {
         let path = self.diff.files[file].path.as_os_str();
         let name = Span::styled(printable(path.as_encoded_bytes()), theme.strong);
         row(vec![name], self.counts[file].spans(theme), width).style(theme.bar)
+    }
+
+    // A hunk's own title stands for its first change.
+    fn changed_line(&self, line: usize) -> usize {
+        if self.diff.lines[line].kind != LineKind::Hunk {
+            return line;
+        }
+        let is_change = |line: &usize| {
+            let kind = self.diff.lines[*line].kind;
+            matches!(kind, LineKind::Added | LineKind::Removed)
+        };
+        let hunk = self.diff.hunk_at(line).map(|hunk| &self.diff.hunks[hunk]);
+        hunk.and_then(|hunk| hunk.lines.clone().find(is_change))
+            .unwrap_or(line)
     }
 
     /// The first line that was added or removed.
