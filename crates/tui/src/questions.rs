@@ -19,8 +19,8 @@ pub enum Topic {
 #[derive(Debug, Default)]
 pub struct Questions {
     last_id: RequestId,
-    open: Vec<(RequestId, Topic)>,
-    /// Asked too early. They are sent once the project is loaded.
+    open: Vec<(RequestId, Topic, Query)>,
+    /// Asked too early, or lost with the daemon. They are sent once the project is loaded.
     held: Vec<(Topic, Query)>,
     is_ready: bool,
 }
@@ -34,7 +34,7 @@ impl Questions {
         }
         self.last_id += 1;
         let id = self.last_id;
-        self.open.push((id, topic));
+        self.open.push((id, topic, query.clone()));
         messages.push(ClientMessage::Request { id, query });
         messages
     }
@@ -42,14 +42,14 @@ impl Questions {
     /// Forgets a question, and tells the daemon to stop working on it.
     pub fn drop(&mut self, topic: Topic) -> Vec<ClientMessage> {
         self.held.retain(|(held, _)| *held != topic);
-        let is_same = |(_, open): &mut (RequestId, Topic)| *open == topic;
+        let is_same = |(_, open, _): &mut (RequestId, Topic, Query)| *open == topic;
         let old = self.open.extract_if(.., is_same);
-        old.map(|(id, _)| ClientMessage::Cancel { id }).collect()
+        old.map(|(id, ..)| ClientMessage::Cancel { id }).collect()
     }
 
     /// Says what an answer is about, or nothing when nobody waits for it any more.
     pub fn settle(&mut self, id: RequestId, response: &Response) -> Option<Topic> {
-        let index = self.open.iter().position(|(open, _)| *open == id)?;
+        let index = self.open.iter().position(|(open, ..)| *open == id)?;
         let is_last = match response {
             Response::Usages(page) => page.last,
             Response::Problems(page) => page.last,
@@ -66,8 +66,10 @@ impl Questions {
             return Vec::new();
         }
         self.is_ready = is_ready;
-        self.open.clear();
         if !is_ready {
+            let lost = self.open.drain(..);
+            self.held
+                .extend(lost.map(|(_, topic, query)| (topic, query)));
             return Vec::new();
         }
         let held = std::mem::take(&mut self.held);
@@ -112,5 +114,16 @@ mod tests {
         let query = symbols("ab");
         assert_eq!(sent, [ClientMessage::Request { id: 1, query }]);
         assert!(questions.set_ready(true).is_empty());
+    }
+
+    #[test]
+    fn a_lost_question_is_asked_again() {
+        let mut questions = Questions::default();
+        questions.set_ready(true);
+        questions.ask(Topic::Symbols, symbols("a"));
+        assert!(questions.set_ready(false).is_empty());
+        let query = symbols("a");
+        let sent = questions.set_ready(true);
+        assert_eq!(sent, [ClientMessage::Request { id: 2, query }]);
     }
 }

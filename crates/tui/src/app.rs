@@ -342,11 +342,14 @@ impl App {
             }
             ClientEvent::Disconnected { reason } => {
                 self.connection = Connection::Lost { reason };
-                self.questions.set_ready(false);
+                self.wait_for_project();
             }
             ClientEvent::Message(ServerMessage::Index { state }) => {
                 let is_ready = matches!(state, IndexState::Ready { .. });
                 self.index = state;
+                if !is_ready {
+                    self.wait_for_project();
+                }
                 return send(self.questions.set_ready(is_ready));
             }
             ClientEvent::Message(ServerMessage::WorkspaceChanged) => {
@@ -361,6 +364,17 @@ impl App {
             ClientEvent::Message(_) => {}
         }
         Vec::new()
+    }
+
+    // Half an answer is worth nothing, because the question is asked again.
+    fn wait_for_project(&mut self) {
+        self.questions.set_ready(false);
+        self.problems.restart();
+        for page in &mut self.pages {
+            if let Page::Places(places) = page {
+                places.restart();
+            }
+        }
     }
 
     fn show(&mut self, loaded: Loaded) -> Vec<Effect> {

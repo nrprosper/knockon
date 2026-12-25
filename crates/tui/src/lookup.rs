@@ -1,6 +1,6 @@
 //! What happens with the daemon's answers.
 
-use knockon_protocol::{ErrorKind, Location, Query, Response};
+use knockon_protocol::{Confirmation, ErrorKind, Location, Query, Response};
 
 use crate::app::{App, Message, Page};
 use crate::dialogs::Dialog;
@@ -41,6 +41,12 @@ impl App {
             (_, Response::Failed(failure)) => {
                 if topic == Topic::Problems {
                     self.problems.stop();
+                }
+                if topic == Topic::Confirm {
+                    return self.problems.show_confirmation(Confirmation {
+                        reason: Some(failure.message),
+                        ..Confirmation::default()
+                    });
                 }
                 if let (Topic::Symbols, Some(finder)) = (topic, &mut self.finder) {
                     finder.stop();

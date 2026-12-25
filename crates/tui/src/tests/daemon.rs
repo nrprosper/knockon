@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use knockon_protocol::{
-    ClientMessage, Confirmation, Location, OutlineSymbol, Problem, ProblemsPage, Query, Response,
-    ServerMessage, Symbol, SymbolKind, UsagesPage,
+    ClientMessage, Confirmation, ErrorKind, Failure, Location, OutlineSymbol, Problem,
+    ProblemsPage, Query, Response, ServerMessage, Symbol, SymbolKind, UsagesPage,
 };
 
 /// Answers like the real daemon, but finds names by comparing words.
@@ -13,6 +13,7 @@ pub struct Daemon {
     /// Errors that exist but aren't in a changed file.
     pub other_problems: Vec<Problem>,
     pub confirmed: Vec<Problem>,
+    pub confirm_failure: Option<String>,
     pub is_allowed: Option<bool>,
     pub asked: Vec<Query>,
 }
@@ -103,6 +104,12 @@ impl Daemon {
                 page(self.problems.clone(), 1, 2),
                 page(self.other_problems.clone(), 2, 2),
             ],
+            Query::Confirm { .. } if self.confirm_failure.is_some() => {
+                one(Response::Failed(Failure {
+                    error: ErrorKind::Engine,
+                    message: self.confirm_failure.clone().unwrap(),
+                }))
+            }
             Query::Confirm { files } => one(Response::Confirmed(Confirmation {
                 typescript: "5.9.3".to_owned(),
                 files,

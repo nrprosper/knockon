@@ -244,3 +244,15 @@ fn enter_waits_for_the_results_of_a_fast_typist() {
     user.become_ready();
     assert!(user.app.finder.is_some() && user.app.pages.is_empty());
 }
+
+#[test]
+fn a_failed_second_opinion_says_why() {
+    let mut user = User::with_code();
+    user.daemon.is_allowed = Some(true);
+    user.daemon.confirm_failure = Some("it crashed".to_owned());
+    user.press("4");
+    assert!(
+        user.screen(130, 14)
+            .contains("can't check this: it crashed")
+    );
+}

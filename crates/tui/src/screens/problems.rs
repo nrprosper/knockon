@@ -183,6 +183,10 @@ impl Problems {
         self.arrange()
     }
 
+    pub fn restart(&mut self) {
+        self.incoming.clear();
+    }
+
     pub fn stop(&mut self) {
         self.progress = None;
     }
@@ -210,10 +214,12 @@ impl Problems {
     }
 
     pub fn show_confirmation(&mut self, mut confirmation: Confirmation) -> Vec<Effect> {
+        // An answer about older files is worth nothing.
+        let SecondOpinion::Running(version) = &self.second_opinion else {
+            return Vec::new();
+        };
         // No file belonged to a project, so there was nothing to run.
-        if confirmation.typescript.is_empty()
-            && let SecondOpinion::Running(version) = &self.second_opinion
-        {
+        if confirmation.typescript.is_empty() {
             confirmation.typescript.clone_from(version);
         }
         self.second_opinion = SecondOpinion::Given(confirmation);

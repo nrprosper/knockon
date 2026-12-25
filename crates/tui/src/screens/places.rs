@@ -87,6 +87,10 @@ impl PlacesPage {
         Some(self.look())
     }
 
+    pub fn restart(&mut self) {
+        self.incoming.clear();
+    }
+
     pub fn add(&mut self, places: Vec<Location>, total: u32, is_last: bool) -> Vec<Effect> {
         self.incoming.extend(places);
         let is_first_answer = !self.is_complete;
