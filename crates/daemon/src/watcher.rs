@@ -3,21 +3,34 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Weak};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use knockon_engine::{ChangeKind, CodeEngine, FileChange, is_skipped};
+use knockon_engine::{ChangeKind, FileChange, is_skipped};
+use knockon_git::Repository;
 use notify::event::{EventKind, ModifyKind, RenameMode};
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 
+use crate::state::Shared;
+
 const QUIET_FOR: Duration = Duration::from_millis(30);
+const LONGEST_BATCH: Duration = Duration::from_millis(300);
+const IDLE_CHECK: Duration = Duration::from_secs(1);
 const WATCHED: [&str; 7] = ["ts", "tsx", "mts", "cts", "js", "jsx", "json"];
 
 type Events = Receiver<notify::Result<Event>>;
 
-/// Watches the project's own folders. Dependencies and build output are left out.
+/// Watches the project's own folders and Git's state. Dependencies and build output are left out.
 pub struct ProjectWatcher {
     watcher: RecommendedWatcher,
     events: Events,
+    git: Vec<PathBuf>,
+}
+
+#[derive(Default)]
+struct Batch {
+    changes_workspace: bool,
+    code: HashMap<PathBuf, ChangeKind>,
 }
 
 impl ProjectWatcher {
@@ -27,55 +40,90 @@ impl ProjectWatcher {
         for directory in directories(root) {
             watcher.watch(&directory, RecursiveMode::NonRecursive)?;
         }
-        Ok(Self { watcher, events })
+        // Outside Git there is simply nothing more to watch.
+        let git = Repository::new(root.to_owned())
+            .git_directories()
+            .unwrap_or_default();
+        for directory in &git {
+            watcher.watch(directory, RecursiveMode::NonRecursive)?;
+            let refs = directory.join("refs");
+            if refs.is_dir() {
+                watcher.watch(&refs, RecursiveMode::Recursive)?;
+            }
+        }
+        Ok(Self {
+            watcher,
+            events,
+            git,
+        })
     }
 
-    /// Passes changes on until the engine is dropped.
-    pub fn run(mut self, engine: &Weak<dyn CodeEngine>) {
-        while let Some(changes) = self.next_batch(engine) {
-            let Some(engine) = Weak::upgrade(engine) else {
+    pub fn run_in_background(self, shared: &Arc<Shared>) {
+        let shared = Arc::downgrade(shared);
+        thread::spawn(move || self.run(&shared));
+    }
+
+    /// Passes changes on until the daemon stops.
+    fn run(mut self, shared: &Weak<Shared>) {
+        let mut waiting = HashMap::new();
+        loop {
+            let Some(batch) = self.next_batch(!waiting.is_empty()) else {
                 return;
             };
-            if !changes.is_empty() && engine.files_changed(&changes).is_err() {
+            let Some(shared) = Weak::upgrade(shared) else {
                 return;
+            };
+            if batch.changes_workspace {
+                shared.announce_change();
+            }
+            for (file, kind) in batch.code {
+                record(&mut waiting, file, kind);
+            }
+            // Edits made while indexing wait here until the engine can take them.
+            if let Some(engine) = shared.engine().filter(|_| !waiting.is_empty()) {
+                let changes: Vec<_> = waiting
+                    .drain()
+                    .map(|(file, kind)| FileChange { file, kind })
+                    .collect();
+                if let Err(error) = engine.files_changed(&changes) {
+                    eprintln!("the engine missed a change: {error}");
+                }
             }
         }
     }
 
-    fn next_batch(&mut self, engine: &Weak<dyn CodeEngine>) -> Option<Vec<FileChange>> {
-        let mut batch = HashMap::new();
+    fn next_batch(&mut self, is_waiting: bool) -> Option<Batch> {
+        let mut batch = Batch::default();
+        let mut wait = if is_waiting { QUIET_FOR } else { IDLE_CHECK };
+        let mut deadline = None;
         loop {
-            let wait = if batch.is_empty() {
-                Duration::from_secs(1)
-            } else {
-                QUIET_FOR
-            };
             match self.events.recv_timeout(wait) {
                 Ok(Ok(event)) => self.collect(&event, &mut batch),
                 Ok(Err(error)) => eprintln!("file watching: {error}"),
-                Err(RecvTimeoutError::Timeout) if !batch.is_empty() => break,
-                Err(RecvTimeoutError::Timeout) if engine.strong_count() == 0 => return None,
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => return Some(batch),
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
+            if batch.changes_workspace {
+                let deadline = *deadline.get_or_insert_with(|| Instant::now() + LONGEST_BATCH);
+                wait = QUIET_FOR.min(deadline.saturating_duration_since(Instant::now()));
+            }
         }
-        Some(
-            batch
-                .into_iter()
-                .map(|(file, kind)| FileChange { file, kind })
-                .collect(),
-        )
     }
 
-    fn collect(&mut self, event: &Event, batch: &mut HashMap<PathBuf, ChangeKind>) {
+    fn collect(&mut self, event: &Event, batch: &mut Batch) {
         let Some(kind) = change_kind(event.kind) else {
             return;
         };
         for path in &event.paths {
+            if self.git.iter().any(|git| path.starts_with(git)) {
+                batch.changes_workspace |= is_git_state(path);
+                continue;
+            }
+            batch.changes_workspace = true;
             if kind == ChangeKind::Created && path.is_dir() {
-                self.add_directory(path, batch);
+                self.add_directory(path, &mut batch.code);
             } else if is_watched(path) {
-                record(batch, path.clone(), kind);
+                record(&mut batch.code, path.clone(), kind);
             }
         }
     }
@@ -125,6 +173,20 @@ fn change_kind(kind: EventKind) -> Option<ChangeKind> {
     }
 }
 
+// Git writes a lock file first and renames it, so only the final name counts.
+fn is_git_state(path: &Path) -> bool {
+    let is_reference = path.iter().any(|part| part == "refs");
+    let is_lock = path
+        .extension()
+        .is_some_and(|extension| extension == "lock");
+    let is_known = path.file_name().is_some_and(|name| {
+        ["HEAD", "index", "packed-refs", "MERGE_HEAD"]
+            .iter()
+            .any(|known| name == *known)
+    });
+    !is_lock && (is_reference || is_known)
+}
+
 fn is_watched(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| WATCHED.iter().any(|known| extension == *known))
@@ -153,9 +215,4 @@ fn files(directory: &Path) -> impl Iterator<Item = PathBuf> {
         .flatten()
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .map(|entry| entry.path())
-}
-
-pub fn watch(watcher: ProjectWatcher, engine: &Arc<dyn CodeEngine>) {
-    let engine = Arc::downgrade(engine);
-    std::thread::spawn(move || watcher.run(&engine));
 }

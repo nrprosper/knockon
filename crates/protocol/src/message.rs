@@ -61,6 +61,8 @@ pub enum ServerMessage {
     Index {
         state: IndexState,
     },
+    /// Files or Git's own state changed. Since version 1.1.
+    WorkspaceChanged,
     Response {
         id: RequestId,
         response: Response,

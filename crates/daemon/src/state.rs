@@ -24,6 +24,14 @@ struct Inner {
     stopping: bool,
 }
 
+impl Inner {
+    fn send_to_all(&self, message: &ServerMessage) {
+        for session in self.sessions.values() {
+            let _ = session.outgoing.send(message.clone());
+        }
+    }
+}
+
 struct Session {
     outgoing: Sender<ServerMessage>,
     stream: UnixStream,
@@ -65,12 +73,14 @@ impl Shared {
 
     pub fn set_index(&self, state: IndexState) {
         let mut inner = self.lock();
-        for session in inner.sessions.values() {
-            let _ = session.outgoing.send(ServerMessage::Index {
-                state: state.clone(),
-            });
-        }
+        inner.send_to_all(&ServerMessage::Index {
+            state: state.clone(),
+        });
         inner.index = state;
+    }
+
+    pub fn announce_change(&self) {
+        self.lock().send_to_all(&ServerMessage::WorkspaceChanged);
     }
 
     pub fn set_engine(&self, engine: Arc<dyn CodeEngine>) {

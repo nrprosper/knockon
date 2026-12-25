@@ -10,7 +10,7 @@ use knockon_protocol::{Endpoint, IndexState};
 use crate::lifecycle::{Claim, is_same_user};
 use crate::session;
 use crate::state::Shared;
-use crate::watcher::{self, ProjectWatcher};
+use crate::watcher::ProjectWatcher;
 
 const TICK: Duration = Duration::from_millis(5);
 
@@ -77,16 +77,15 @@ where
         let on_progress: OnProgress =
             Box::new(move |done, total| progress.set_index(IndexState::Indexing { done, total }));
         // Watching starts first, so an edit made during indexing isn't missed.
-        let watcher = ProjectWatcher::start(&root);
+        match ProjectWatcher::start(&root) {
+            Ok(watcher) => watcher.run_in_background(&shared),
+            Err(error) => eprintln!("changes won't be noticed: {error}"),
+        }
         match start_engine(on_progress) {
             Ok(engine) => {
                 let files = engine.file_count();
-                shared.set_engine(Arc::clone(&engine));
+                shared.set_engine(engine);
                 let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                match watcher {
-                    Ok(watcher) => watcher::watch(watcher, &engine),
-                    Err(error) => eprintln!("changes won't be noticed: {error}"),
-                }
                 shared.set_index(IndexState::Ready { files, millis });
             }
             Err(error) => shared.set_index(IndexState::Failed {
