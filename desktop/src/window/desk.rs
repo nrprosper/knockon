@@ -13,8 +13,8 @@ use knockon_git::Repository;
 use super::pane::{Pane, reused};
 use super::side::{Side, Whose};
 use super::task::{Task, make_copy};
-use super::{Quit, ShowAgent, ShowYours, StopAgent};
-use crate::agent::{Order, Story};
+use super::{NextMode, Quit, ShowAgent, ShowYours, StopAgent};
+use crate::agent::{Modes, Order, Story};
 use crate::project::Project;
 use crate::watch::{Folder, lock};
 
@@ -26,6 +26,7 @@ pub struct Desk {
     pub(super) task: Option<Task>,
     pub(super) shown: Whose,
     pub(super) story: Story,
+    pub(super) modes: Modes,
     pub(super) scroller: Entity<MessageScrollerState>,
     pub(super) composer: Entity<TextareaState>,
     /// The copy is being made, or a patch is being taken over.
@@ -85,6 +86,7 @@ impl Desk {
             task: None,
             shown: Whose::Yours,
             story: Story::default(),
+            modes: Modes::default(),
             scroller: cx.new(|cx| MessageScrollerState::new(0, cx)),
             composer,
             is_working: false,
@@ -158,7 +160,8 @@ impl Desk {
                     Ok(copy) => {
                         #[cfg(feature = "measure")]
                         crate::measure::moment("copied");
-                        let task = Task::start(copy, &desk.project, cx);
+                        let mode = desk.modes.current.clone();
+                        let task = Task::start(copy, &desk.project, mode, cx);
                         task.order(Order::Say(text));
                         desk.task = Some(task);
                         desk.show(Whose::Agent, cx);
@@ -171,6 +174,22 @@ impl Desk {
                 }
             });
         }));
+    }
+
+    /// Before the first task there is no agent yet, and it starts in the chosen mode.
+    pub(super) fn switch(&mut self, mode: &str, cx: &mut Context<Self>) {
+        match &self.task {
+            Some(task) => task.order(Order::Switch(mode.to_owned())),
+            None if !self.is_working => self.modes.current = mode.to_owned(),
+            None => {}
+        }
+        cx.notify();
+    }
+
+    pub(super) fn switch_to_next(&mut self, cx: &mut Context<Self>) {
+        if let Some(mode) = self.modes.next().map(str::to_owned) {
+            self.switch(&mode, cx);
+        }
     }
 
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
@@ -291,6 +310,7 @@ impl Render for Desk {
             .text_color(cx.theme().foreground)
             .on_action(|_: &Quit, _, cx| cx.quit())
             .on_action(cx.listener(|desk, _: &StopAgent, _, cx| desk.stop(cx)))
+            .on_action(cx.listener(|desk, _: &NextMode, _, cx| desk.switch_to_next(cx)))
             .on_action(cx.listener(|desk, _: &ShowAgent, _, cx| desk.show(Whose::Agent, cx)))
             .on_action(cx.listener(|desk, _: &ShowYours, _, cx| desk.show(Whose::Yours, cx)))
             .child(self.title_bar(cx))

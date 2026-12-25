@@ -2,12 +2,18 @@ use std::path::{Component, Path, PathBuf};
 
 use agent_client_protocol::v1::schema::{
     PermissionOptionId, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SelectedPermissionOutcome, ToolCallContent, ToolKind,
+    RequestPermissionResponse, SelectedPermissionOutcome, ToolCallContent, ToolCallUpdateFields,
+    ToolKind,
 };
+
+/// Answers to a finished plan that go on in another mode. The one that never asks isn't here.
+const AFTER_PLAN: [&str; 2] = ["exit-plan-auto", "exit-plan-accept-edits"];
 
 /// Something that the agent may only do after a yes. Dropping it is a no.
 pub struct Permission {
     pub title: String,
+    /// What the agent wants to do after planning, as Markdown.
+    pub plan: Option<String>,
     pub choices: Vec<Choice>,
     answer: Box<dyn FnOnce(RequestPermissionResponse) + Send>,
 }
@@ -25,9 +31,13 @@ impl Permission {
         answer: impl FnOnce(RequestPermissionResponse) + Send + 'static,
     ) -> Self {
         // A yes for everything that follows would outlive the question on the screen.
+        // After a plan it only chooses the mode, which the window shows.
         let choices = request.options.iter().filter_map(|option| {
             let is_yes = match option.kind {
                 PermissionOptionKind::AllowOnce => true,
+                PermissionOptionKind::AllowAlways if AFTER_PLAN.contains(&&*option.option_id.0) => {
+                    true
+                }
                 PermissionOptionKind::RejectOnce => false,
                 _ => return None,
             };
@@ -37,8 +47,11 @@ impl Permission {
                 id: option.option_id.clone(),
             })
         });
-        let title = request.tool_call.fields.title.clone();
+        let fields = &request.tool_call.fields;
+        let title = fields.title.clone();
+        let is_plan = fields.kind == Some(ToolKind::SwitchMode);
         Self {
+            plan: if is_plan { plan(fields) } else { None },
             title: title.unwrap_or_else(|| "Do something that it didn't name".to_owned()),
             choices: choices.collect(),
             answer: Box::new(answer),
@@ -65,6 +78,24 @@ impl Permission {
             None => Err(self),
         }
     }
+}
+
+fn plan(fields: &ToolCallUpdateFields) -> Option<String> {
+    let written = fields
+        .raw_input
+        .as_ref()
+        .and_then(|input| input["plan"].as_str());
+    written.map(str::to_owned)
+}
+
+/// Whether it asks for one of knockon's own answers, which never change a file.
+/// A project can have a server with the same name, so where it comes from counts too.
+pub fn is_our_tool(request: &RequestPermissionRequest) -> bool {
+    let meta = request.tool_call.meta.as_ref();
+    let Some(server) = meta.and_then(|meta| meta.get("claudeCode")?.get("mcpServer")) else {
+        return false;
+    };
+    server["name"] == "knockon" && server["source"] == "dynamic"
 }
 
 /// Whether it only edits files of the copy, which the user looks at before taking them over.
@@ -110,9 +141,7 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::{env, fs, process};
 
-    use agent_client_protocol::v1::schema::{
-        PermissionOption, ToolCallLocation, ToolCallUpdate, ToolCallUpdateFields,
-    };
+    use agent_client_protocol::v1::schema::{PermissionOption, ToolCallLocation, ToolCallUpdate};
 
     use super::*;
 
@@ -161,5 +190,37 @@ mod tests {
             assert!(!harmless(ToolKind::Edit, &[&file, &outside]), "{outside:?}");
         }
         fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn only_our_own_server_answers_without_a_question() {
+        let asks = |name: &str, source: &str| {
+            let mut asks = request(ToolKind::Other, &[]);
+            let server = serde_json::json!({ "name": name, "source": source });
+            let meta = serde_json::json!({ "claudeCode": { "mcpServer": server } });
+            asks.tool_call.meta = meta.as_object().cloned();
+            is_our_tool(&asks)
+        };
+        assert!(asks("knockon", "dynamic"));
+        assert!(!asks("knockon", "project"));
+        assert!(!asks("other", "dynamic"));
+        assert!(!is_our_tool(&request(ToolKind::Other, &[])));
+    }
+
+    #[test]
+    fn a_yes_to_a_plan_never_leads_to_a_mode_that_does_not_ask() {
+        let mut asks = request(ToolKind::SwitchMode, &[]);
+        asks.tool_call.fields.raw_input = Some(serde_json::json!({ "plan": "1. Rename" }));
+        let always =
+            |id: &'static str| PermissionOption::new(id, id, PermissionOptionKind::AllowAlways);
+        let ids = ["exit-plan-auto", "exit-plan-bypass", "allow-with-updates"];
+        asks.options.extend(ids.map(always));
+        let permission = Permission::new(&asks, |_| {});
+        let names: Vec<_> = permission
+            .choices
+            .iter()
+            .map(|choice| &*choice.name)
+            .collect();
+        assert_eq!(names, ["Allow", "exit-plan-auto"]);
+        assert_eq!(permission.plan.as_deref(), Some("1. Rename"));
     }
 }

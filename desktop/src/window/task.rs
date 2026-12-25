@@ -37,7 +37,7 @@ pub fn make_copy(project: &Project) -> io::Result<Copy> {
 }
 
 impl Task {
-    pub fn start(copy: Copy, project: &Project, cx: &mut Context<Desk>) -> Self {
+    pub fn start(copy: Copy, project: &Project, mode: String, cx: &mut Context<Desk>) -> Self {
         let root: PathBuf = copy.root().to_owned();
         let copy = Arc::new(Mutex::new(copy));
         let programs = &project.programs;
@@ -52,6 +52,7 @@ impl Task {
             agent,
             copy: root,
             knockon: programs.knockon.clone(),
+            mode,
         };
         let (orders, to_do) = unbounded();
         let (events, heard) = unbounded();
@@ -114,6 +115,18 @@ impl Desk {
                     task.name = Some(name);
                 }
                 None
+            }
+            Event::Modes(modes) => {
+                self.modes = modes;
+                None
+            }
+            Event::Switched(mode) => {
+                self.modes.current = mode;
+                None
+            }
+            Event::NotSwitched(reason) => {
+                let stays = format!("Still in {}: {reason}", self.modes.name());
+                Some(self.story.note(stays))
             }
             Event::Update(update) => self.story.update(*update),
             Event::Asks(permission) => {

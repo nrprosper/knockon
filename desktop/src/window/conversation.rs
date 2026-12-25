@@ -3,6 +3,7 @@ use std::path::Path;
 use agent_client_protocol::v1::schema::{ToolCallStatus, ToolKind};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Textarea;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::message_scroller::MessageScroller;
 use gpui_kit::component::shimmer::ShimmerText;
 use gpui_kit::component::text::TextView;
@@ -11,7 +12,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, StyleRefinement, Styled as _, div,
 };
 
@@ -107,7 +108,7 @@ impl Desk {
                 let button = Button::new(("choice", index))
                     .small()
                     .label(choice.name.clone());
-                let button = if choice.is_yes {
+                let button = if index == 0 && choice.is_yes {
                     button.primary()
                 } else {
                     button.ghost()
@@ -123,16 +124,31 @@ impl Desk {
                 .gap_2()
                 .rounded(cx.theme().radius_lg)
                 .bg(cx.theme().muted)
-                .child(div().text_sm().child("Claude asks before it does this:"))
-                .child(
-                    div()
-                        .id("question-text")
-                        .max_h_40()
-                        .overflow_y_scroll()
-                        .font_family(cx.theme().mono_font_family.clone())
-                        .text_xs()
-                        .child(permission.title.clone()),
-                )
+                .children(match &permission.plan {
+                    Some(plan) => [
+                        div().text_sm().child("Claude's plan, ready to start:"),
+                        div().child(
+                            div()
+                                .id("question-text")
+                                .max_h_96()
+                                .overflow_y_scroll()
+                                .text_sm()
+                                .child(TextView::markdown("plan", plan.clone()).selectable(true)),
+                        ),
+                    ],
+                    None => [
+                        div().text_sm().child("Claude asks before it does this:"),
+                        div().child(
+                            div()
+                                .id("question-text")
+                                .max_h_40()
+                                .overflow_y_scroll()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .text_xs()
+                                .child(permission.title.clone()),
+                        ),
+                    ],
+                })
                 .child(h_flex().gap_2().flex_wrap().children(choices)),
         )
     }
@@ -150,10 +166,41 @@ impl Desk {
         cx.notify();
     }
 
+    fn mode_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let desk = cx.entity().downgrade();
+        let modes = self.modes.clone();
+        Button::new("mode")
+            .small()
+            .ghost()
+            .label(modes.name().to_owned())
+            .dropdown_caret(true)
+            .tooltip("How much Claude may do before it asks (Shift+Tab)")
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                modes.offered.iter().fold(menu, |menu, mode| {
+                    let (desk, chosen) = (desk.clone(), mode.id.clone());
+                    let (name, about) = (mode.name.clone(), mode.about.clone());
+                    let item = PopupMenuItem::element(move |_, cx| {
+                        v_flex().py_1().child(name.clone()).child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(about.clone()),
+                        )
+                    });
+                    let item = item.accessibility_label(mode.name.clone());
+                    menu.item(
+                        item.checked(mode.id == modes.current)
+                            .on_click(move |_, _, cx| {
+                                let _ = desk.update(cx, |desk, cx| desk.switch(&chosen, cx));
+                            }),
+                    )
+                })
+            })
+    }
+
     fn composer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let is_running = self.story.is_running();
         let is_empty = self.composer.read(cx).value().trim().is_empty();
-        let name = self.task.as_ref().and_then(|task| task.name.clone());
         let button = if is_running {
             Button::new("stop")
                 .icon(IconName::Square)
@@ -180,13 +227,7 @@ impl Desk {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(
-                        div()
-                            .pl_2()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(name.unwrap_or_else(|| "Claude".to_owned())),
-                    )
+                    .child(self.mode_menu(cx))
                     .child(button.small()),
             )
     }

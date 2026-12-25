@@ -4208,6 +4208,7 @@ dependencies = [
  "knockon-client",
  "knockon-git",
  "knockon-protocol",
+ "serde_json",
 ]
 
 [[package]]

@@ -80,6 +80,14 @@ impl Screen {
         });
     }
 
+    fn mode(&mut self) -> String {
+        self.label("mode").unwrap()
+    }
+
+    fn switch(&mut self) {
+        self.see(|window, cx| window.press("shift-tab", cx));
+    }
+
     fn click(&mut self, id: impl Into<ElementId>) {
         let id = id.into();
         self.see(|window, cx| window.click(id, cx));
@@ -204,6 +212,35 @@ fn a_copy_without_work_goes_away(cx: &mut TestAppContext) {
     screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
     cx.quit();
     assert!(!sandbox.copies().join("project-1").exists());
+}
+
+#[gpui_kit::test]
+fn the_mode_on_the_screen_is_the_one_in_effect(cx: &mut TestAppContext) {
+    let sandbox = Sandbox::new("modes");
+    let mut screen = Screen::open(&sandbox, cx);
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        seen.push(screen.mode());
+        screen.switch();
+    }
+    assert_eq!(seen, ["Manual", "Accept edits", "Plan", "Auto", "Manual"]);
+
+    // This agent has no such mode and falls back to another.
+    screen.switch();
+    screen.switch();
+    assert_eq!(screen.mode(), "Auto");
+    screen.write("edit nothing.ts");
+    screen.wait_for("question", |screen| screen.label(choice(0)).is_some());
+    assert_eq!(screen.mode(), "Accept edits");
+    assert!(format!("{:?}", screen.said()).contains("Mode acceptEdits."));
+
+    // It refuses to plan, so nothing changes.
+    screen.switch();
+    screen.wait_for("refusal", |screen| {
+        let said = screen.said();
+        matches!(said.last(), Some(Entry::Note(note)) if note == "Still in Accept edits: not now")
+    });
+    assert_eq!(screen.mode(), "Accept edits");
 }
 
 /// One of the answers to a question of the agent.

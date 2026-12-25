@@ -17,11 +17,23 @@ while read -r line; do
         ;;
     *'"method":"session/new"'*)
         copy=$(printf '%s' "$line" | sed 's/.*"cwd":"\([^"]*\)".*/\1/')
-        answer "$(id "$line")" '{"sessionId":"s","modes":{"currentModeId":"bypassPermissions","availableModes":[{"id":"default","name":"Ask"},{"id":"bypassPermissions","name":"Never ask"}]}}'
+        answer "$(id "$line")" '{"sessionId":"s","modes":{"currentModeId":"bypassPermissions","availableModes":[{"id":"default","name":"Manual"},{"id":"acceptEdits","name":"Accept edits"},{"id":"plan","name":"Plan"},{"id":"auto","name":"Auto"},{"id":"bypassPermissions","name":"Never ask"}]}}'
         ;;
     *'"method":"session/set_mode"'*)
-        mode=$(printf '%s' "$line" | sed 's/.*"modeId":"\([^"]*\)".*/\1/')
-        answer "$(id "$line")" '{}'
+        wanted=$(printf '%s' "$line" | sed 's/.*"modeId":"\([^"]*\)".*/\1/')
+        case $wanted in
+        # Like Claude with a model that has no such mode.
+        auto)
+            mode=acceptEdits
+            tell '{"sessionUpdate":"current_mode_update","currentModeId":"acceptEdits"}'
+            answer "$(id "$line")" '{}'
+            ;;
+        plan) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"not now"}}\n' "$(id "$line")" ;;
+        *)
+            mode=$wanted
+            answer "$(id "$line")" '{}'
+            ;;
+        esac
         ;;
     *'"method":"session/prompt"'*)
         prompt=$(id "$line")
