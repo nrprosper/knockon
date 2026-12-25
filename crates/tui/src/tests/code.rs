@@ -217,3 +217,30 @@ fn a_deleted_file_is_explained() {
     user.press("enter");
     assert!(user.screen(100, 14).contains("No such file"));
 }
+
+#[test]
+fn enter_waits_for_the_results_of_a_fast_typist() {
+    let mut user = User::with_code();
+    let loading = || {
+        let state = IndexState::Indexing { done: 1, total: 2 };
+        AppEvent::Daemon(ClientEvent::Message(ServerMessage::Index { state }))
+    };
+    user.send(loading());
+    user.press("s");
+    user.type_text("find");
+    user.press("enter");
+    assert!(user.app.pages.is_empty() && user.app.finder.is_some());
+    user.become_ready();
+    assert!(user.screen(100, 14).contains("line 2"));
+    assert!(user.app.finder.is_none());
+
+    // Typing on takes the wish back.
+    user.press("esc");
+    user.send(loading());
+    user.press("s");
+    user.type_text("fin");
+    user.press("enter");
+    user.type_text("d");
+    user.become_ready();
+    assert!(user.app.finder.is_some() && user.app.pages.is_empty());
+}

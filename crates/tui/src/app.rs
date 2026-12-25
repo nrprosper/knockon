@@ -403,9 +403,9 @@ impl App {
                 }
             }
             Loaded::Files(Err(error)) => self.report("Can't list the files", &error),
-            Loaded::Match(text, matches) => {
+            Loaded::Match(files, text, matches) => {
                 if let Some(finder) = &mut self.finder {
-                    return finder.show_matches(&text, matches);
+                    return finder.show_matches(&files, &text, matches);
                 }
             }
             Loaded::Lines(lines) => {

@@ -42,6 +42,9 @@ impl App {
                 if topic == Topic::Problems {
                     self.problems.stop();
                 }
+                if let (Topic::Symbols, Some(finder)) = (topic, &mut self.finder) {
+                    finder.stop();
+                }
                 if failure.error != ErrorKind::Cancelled {
                     self.message = Some(Message::Problem(failure.message));
                 }

@@ -29,6 +29,9 @@ pub struct Finder {
     list: List,
     preview: Viewer,
     files: Arc<Files>,
+    is_searching: bool,
+    /// Enter was pressed before the results were there.
+    opens_first: bool,
 }
 
 #[derive(Debug)]
@@ -76,11 +79,17 @@ impl Finder {
             list: List::default(),
             preview: Viewer::default(),
             files,
+            is_searching: false,
+            opens_first: false,
         }
     }
 
     /// Returns `None` when the finder should close.
     pub fn press(&mut self, key: &KeyEvent) -> Option<Vec<Effect>> {
+        self.opens_first = key.code == KeyCode::Enter && self.is_searching;
+        if self.opens_first {
+            return Some(Vec::new());
+        }
         let is_control = key.modifiers.contains(KeyModifiers::CONTROL);
         let step = match key.code {
             KeyCode::Esc => return None,
@@ -107,6 +116,7 @@ impl Finder {
     }
 
     pub fn paste(&mut self, text: &str) -> Vec<Effect> {
+        self.opens_first = false;
         self.input.insert(text);
         self.search()
     }
@@ -124,12 +134,21 @@ impl Finder {
 
     fn search(&mut self) -> Vec<Effect> {
         let text = self.input.text().trim().to_owned();
+        self.is_searching = match self.kind {
+            Kind::Files(_) => true,
+            Kind::Symbols { .. } => !text.is_empty(),
+            Kind::Outline { .. } => false,
+        };
         match &self.kind {
             Kind::Files(_) => {
                 let text = split_line(&text).0.to_owned();
                 vec![Effect::Look(Look::Match(Arc::clone(&self.files), text))]
             }
-            Kind::Symbols { .. } if text.is_empty() => vec![Effect::Drop(Topic::Symbols)],
+            Kind::Symbols { .. } if text.is_empty() => {
+                self.kind = Kind::no_symbols();
+                self.preview.clear();
+                vec![Effect::Drop(Topic::Symbols)]
+            }
             Kind::Symbols { .. } => vec![Effect::Ask(Topic::Symbols, Query::Symbols { text })],
             Kind::Outline { .. } => self.filter_outline(),
         }
@@ -146,17 +165,38 @@ impl Finder {
         }
     }
 
-    pub fn show_matches(&mut self, text: &str, matches: Vec<Match>) -> Vec<Effect> {
+    /// The search ended without an answer.
+    pub fn stop(&mut self) {
+        self.is_searching = false;
+        self.opens_first = false;
+    }
+
+    fn show_results(&mut self) -> Vec<Effect> {
+        self.list = List::default();
+        self.is_searching = false;
+        if std::mem::take(&mut self.opens_first)
+            && let Some(place) = self.place()
+        {
+            return vec![Effect::Open(place)];
+        }
+        self.look()
+    }
+
+    pub fn show_matches(
+        &mut self,
+        files: &Arc<Files>,
+        text: &str,
+        matches: Vec<Match>,
+    ) -> Vec<Effect> {
         let typed = self.input.text();
         let Kind::Files(shown) = &mut self.kind else {
             return Vec::new();
         };
-        if split_line(typed.trim()).0 != text {
+        if split_line(typed.trim()).0 != text || !Arc::ptr_eq(files, &self.files) {
             return Vec::new();
         }
         *shown = matches;
-        self.list = List::default();
-        self.look()
+        self.show_results()
     }
 
     pub fn show_symbols(&mut self, symbols: Vec<Symbol>, partial: bool) -> Vec<Effect> {
@@ -165,8 +205,7 @@ impl Finder {
         };
         *found = Some(symbols);
         *is_partial = partial;
-        self.list = List::default();
-        self.look()
+        self.show_results()
     }
 
     pub fn show_outline(&mut self, found: Vec<OutlineSymbol>) -> Vec<Effect> {

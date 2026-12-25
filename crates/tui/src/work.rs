@@ -41,7 +41,7 @@ pub enum Loaded {
     Branches(Result<Vec<Branch>, GitError>),
     Blame(PathBuf, Option<String>, Result<Blame, GitError>),
     Files(Result<Files, GitError>),
-    Match(String, Vec<Match>),
+    Match(Arc<Files>, String, Vec<Match>),
     Source(PathBuf, Result<Source, String>),
     Lines(Vec<String>),
 }
@@ -127,7 +127,7 @@ impl Loaded {
             })),
             Look::Match(files, text) => {
                 let found = fuzzy::find(&files.names, &text, MATCHES);
-                Self::Match(text, found)
+                Self::Match(files, text, found)
             }
             Look::Source(file) => {
                 let source = Source::read(&file).map_err(|error| error.to_string());
