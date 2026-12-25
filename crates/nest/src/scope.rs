@@ -34,6 +34,7 @@ pub struct Need {
 pub struct Wiring {
     pub needs: Vec<Need>,
     pub used_by: UsedBy,
+    pub is_partial: bool,
 }
 
 /// The modules that one app starts.
@@ -110,6 +111,7 @@ pub fn connect(
     let mut known = HashSet::new();
     for (roots, is_started) in starts {
         let scope = Scope::new(modules, reach(modules, &roots));
+        wiring.is_partial |= is_started && !scope.reach.is_complete;
         for module in modules {
             if !scope.reach.modules.contains(&module.class) {
                 continue;

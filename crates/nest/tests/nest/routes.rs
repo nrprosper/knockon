@@ -163,3 +163,52 @@ NestFactory.create(AppModule);
         ]
     );
 }
+
+const SHOP: &str = "\
+import { Controller, Get, Module, Post, UseGuards } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+export class Signed {}
+@Controller('shop') export class Shop {
+  @Get(':id') find() {}
+  @UseGuards(Signed) @Post() buy() {}
+}
+@Module({ controllers: [Shop] }) export class ShopModule {}
+@Module({ imports: [ShopModule] }) export class AppModule {}
+NestFactory.create(AppModule);
+";
+
+fn lost(name: &str, old: &str, new: &str) -> Vec<String> {
+    let project = Project::with(name, &[("app.ts", SHOP)]);
+    let before = project.read();
+    let after = project.read_with("app.ts", old, new);
+    let lost = after.lost_since(&before).into_iter();
+    lost.map(|route| {
+        let place = project.short(&route.location);
+        format!(
+            "{} {} {place} [{}]",
+            route.method,
+            route.path,
+            route.guards.join(", ")
+        )
+    })
+    .collect()
+}
+
+#[test]
+fn routes_and_guards_that_go_away_are_noticed() {
+    assert_eq!(
+        lost("moved", "Get(':id')", "Get('one/:id')"),
+        ["GET /shop/:id app.ts:5 []"]
+    );
+    assert_eq!(lost("renamed", "Get(':id')", "Get(':shopId')"), [""; 0]);
+    assert_eq!(
+        lost("open", "@UseGuards(Signed) ", ""),
+        ["POST /shop app.ts:6 [Signed]"]
+    );
+    let both = ["POST /shop app.ts:6 []", "GET /shop/:id app.ts:5 []"];
+    assert_eq!(lost("forgotten", "imports: [ShopModule]", ""), both);
+    assert_eq!(
+        lost("hidden", "[ShopModule]", "[require('./shop').ShopModule]"),
+        [""; 0]
+    );
+}

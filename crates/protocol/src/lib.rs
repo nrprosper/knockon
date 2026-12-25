@@ -10,7 +10,8 @@ mod version;
 pub use endpoint::Endpoint;
 pub use frame::{FrameDecoder, FrameError, MAX_FRAME_BYTES, encode};
 pub use impact::{
-    AffectedTest, ChangedSymbol, EditKind, ImpactPage, ImpactScope, NewProblem, Usage,
+    AffectedRoute, AffectedTest, ChangedSymbol, EditKind, ImpactPage, ImpactScope, LostRoute,
+    NewProblem, Usage,
 };
 pub use message::{
     ClientMessage, Confirmation, ErrorKind, Failure, IndexState, Location, OutlineSymbol, Problem,

@@ -42,6 +42,7 @@ struct Handler {
 
 /// An app as its routes see it.
 struct Around<'a> {
+    is_app: bool,
     settings: &'a Settings,
     modules: HashSet<&'a Place>,
     guards: Vec<NestGuard>,
@@ -62,6 +63,7 @@ pub fn read(
                 app.is_served,
                 Around {
                     guards: global_guards(values, modules, &modules_of_app, &app.settings)?,
+                    is_app: true,
                     modules: modules_of_app,
                     settings: &app.settings,
                 },
@@ -70,6 +72,8 @@ pub fn read(
     }
     let plain = Settings::default();
     let alone = Around {
+        // Without any app, this is a library and every module counts.
+        is_app: apps.is_empty(),
         settings: &plain,
         modules: HashSet::new(),
         guards: Vec::new(),
@@ -145,24 +149,26 @@ fn add(
     module: Option<String>,
 ) {
     let is_message = MESSAGES.iter().any(|(_, method)| *method == handler.method);
-    let mut paths = Vec::new();
-    for path in &handler.paths {
-        if is_message {
-            paths.push(path.clone());
-        } else {
-            let path = join(&[module_path, path]);
-            paths.extend(full_paths(app.settings, handler.versions.as_deref(), &path));
-        }
-    }
     let guards: Vec<_> = app.guards.iter().chain(&handler.guards).cloned().collect();
-    routes.extend(paths.into_iter().map(|path| NestRoute {
-        method: handler.method.to_owned(),
-        path,
-        handler: handler.name.clone(),
-        location: handler.place.location(),
-        module: module.clone(),
-        guards: guards.clone(),
-    }));
+    for path in &handler.paths {
+        let (own_path, paths) = if is_message {
+            (path.clone(), vec![path.clone()])
+        } else {
+            let own_path = join(&[module_path, path]);
+            let paths = full_paths(app.settings, handler.versions.as_deref(), &own_path);
+            (own_path, paths)
+        };
+        routes.extend(paths.into_iter().map(|path| NestRoute {
+            method: handler.method.to_owned(),
+            path,
+            own_path: own_path.clone(),
+            handler: handler.name.clone(),
+            location: handler.place.location(),
+            in_app: app.is_app && module.is_some(),
+            module: module.clone(),
+            guards: guards.clone(),
+        }));
+    }
 }
 
 fn full_paths(settings: &Settings, versions: Option<&[String]>, path: &str) -> Vec<String> {

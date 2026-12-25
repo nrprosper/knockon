@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Location, Problem, SymbolKind};
+use crate::{Location, MissingProvider, Problem, SymbolKind};
 
 /// Which edits to look at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -25,6 +25,11 @@ pub struct ImpactPage {
     pub usages: Vec<Usage>,
     pub tests: Vec<AffectedTest>,
     pub problems: Vec<NewProblem>,
+    /// NestJS routes that run a changed symbol. Since version 1.4, like the two below.
+    pub routes: Vec<AffectedRoute>,
+    /// What Nest could create before the edits, and can't any more.
+    pub missing: Vec<MissingProvider>,
+    pub lost_routes: Vec<LostRoute>,
     pub done: u32,
     pub total: u32,
     /// Edited files that hold no code.
@@ -72,6 +77,30 @@ pub struct AffectedTest {
     pub change: Option<u32>,
     pub name: String,
     pub location: Location,
+}
+
+/// A route whose answer can be different now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AffectedRoute {
+    pub change: u32,
+    pub method: String,
+    pub path: String,
+    pub handler: String,
+    pub location: Location,
+}
+
+/// A route that is gone, or that lost some of its guards.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LostRoute {
+    pub method: String,
+    pub path: String,
+    pub handler: String,
+    /// Where the handler is, or where it was.
+    pub location: Location,
+    /// Empty when the whole route is gone.
+    pub guards: Vec<String>,
 }
 
 /// An error that wasn't there before the edits.

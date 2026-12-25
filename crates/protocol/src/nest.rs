@@ -57,10 +57,14 @@ pub struct NestRoute {
     pub method: String,
     /// The whole path, with prefix and version. Unknown parts are shown as `…`.
     pub path: String,
+    /// Without the prefix and version that the app adds.
+    pub own_path: String,
     pub handler: String,
     pub location: Location,
     /// Nothing when no module has the controller.
     pub module: Option<String>,
+    /// Whether an app starts it. True everywhere in a project without an app.
+    pub in_app: bool,
     pub guards: Vec<NestGuard>,
 }
 

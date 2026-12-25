@@ -19,6 +19,11 @@ const MARKS: [&str; 8] = [
     ".useGlobalGuards(",
 ];
 
+/// Whether a file says something about NestJS.
+pub fn has_nest(text: &str) -> bool {
+    MARKS.iter().any(|mark| text.contains(mark))
+}
+
 /// Files that say something about NestJS. Tests build small apps of their own, so they don't count.
 pub fn files_with_nest(
     repository: &Repository,
@@ -31,7 +36,7 @@ pub fn files_with_nest(
         |file: &PathBuf| !version.texts.contains_key(file) && !version.missing.contains(file);
     let mut files: BTreeSet<_> = found.filter(is_same).collect();
     let others = version.texts.iter();
-    let others = others.filter(|(_, text)| MARKS.iter().any(|mark| text.contains(mark)));
+    let others = others.filter(|(_, text)| has_nest(text));
     files.extend(others.map(|(file, _)| file.clone()));
     let is_code = |file: &PathBuf| {
         let extension = file.extension().and_then(|extension| extension.to_str());
@@ -263,6 +268,11 @@ impl<'a> Code<'a> {
             self.read(&[path.to_owned()])?;
         }
         Ok(self.files.borrow().get(path).cloned().flatten())
+    }
+
+    /// Every file that had to be read.
+    pub fn into_files(self) -> HashSet<PathBuf> {
+        self.files.into_inner().into_keys().collect()
     }
 
     /// Whether an import comes from one file.

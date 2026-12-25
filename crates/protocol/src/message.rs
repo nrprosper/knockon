@@ -168,7 +168,7 @@ pub enum Response {
         /// Nothing until the user has been asked.
         is_allowed: Option<bool>,
     },
-    Impact(ImpactPage),
+    Impact(Box<ImpactPage>),
     Nest(NestPage),
     Failed(Failure),
 }
