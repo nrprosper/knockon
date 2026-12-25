@@ -8,11 +8,11 @@
  └─────────────┘  versioned JSON  └──────────────┘               └─────────────────┘
 ```
 
-The interface holds no code intelligence. The daemon stays warm between sessions, so reopening a project is instant. The CLI and MCP server will use the same `client` crate and protocol.
+The interface holds no code intelligence. It asks Git directly, so Git keeps working when the daemon doesn't. The daemon stays warm between sessions, so reopening a project is instant. The CLI and MCP server will use the same `client` crate and protocol.
 
 ## Crates
 
-`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. Only the `knockon` binary knows them all. A test enforces this.
+`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them, and `daemon` and `tui` use it. Only the `knockon` binary knows them all. A test enforces this.
 
 ## Protocol
 
@@ -20,7 +20,7 @@ The interface holds no code intelligence. The daemon stays warm between sessions
 - The client says `hello` with its version. The daemon answers `welcome`, or `rejected` when the major version differs.
 - Requests carry an id. They run at the same time, and any of them can be cancelled.
 - Long answers arrive in pages of 200, and the last page is marked.
-- The daemon pushes index progress to every client.
+- The daemon pushes index progress to every client. Since version 1.1 it also says when files or Git's state changed.
 
 ## Daemon
 
@@ -28,7 +28,7 @@ The interface holds no code intelligence. The daemon stays warm between sessions
 - **Private.** The socket lives in a directory only its owner can open, and the daemon checks the user of each connection.
 - **Crash-safe.** The lock disappears with the process, so the next daemon replaces a stale socket.
 - **Idle exit** after 30 minutes without clients. `KNOCKON_IDLE_MINUTES` changes this.
-- **File watching** covers the project's own folders. It skips `node_modules`, build output and hidden folders, and passes on changes after 30 ms of quiet.
+- **File watching** covers the project's own folders. It skips `node_modules`, build output and hidden folders, and passes on changes after 30 ms of quiet, or 300 ms when changes keep coming. It also watches Git's branch, index and refs.
 
 ## Engine
 
@@ -38,10 +38,26 @@ The interface holds no code intelligence. The daemon stays warm between sessions
 - **Each file once.** A root config that would take every package's files keeps only those that no package owns.
 - **No downloads.** By default the server runs `npm install` to fetch type packages. A setting turns this off, and an empty `PATH` makes it impossible.
 
+## Git
+
+The `git` crate runs the `git` program and reads its machine formats.
+
+- **Safe to read.** Reading takes no locks and downloads nothing. The user's colour, prefix and external diff settings can't change the output.
+- **Exact bytes.** Diffs are kept as Git printed them, so one hunk can be staged from any file, whatever its name, encoding or line endings.
+- **The user's own Git for commits.** Hooks, signing and identity work as they do in a shell.
+- **Nothing discards work.** There is no command that throws away changes, and Git itself refuses a switch that would overwrite them.
+
 ## Interface
 
 1. Draw the first frame.
-2. Connect on a background thread, starting the daemon if needed.
+2. Ask Git for the changes, and connect to the daemon, both on background threads.
 3. Redraw at once for a key press, and at most every 33 ms for daemon messages.
+
+`App` turns an event into new state and a list of effects. The runner carries the effects out, so tests can drive the whole interface without a terminal.
+
+- **Reads** have one thread per kind. While one is busy, only the newest request waits, because moving fast through a list needs only the last diff.
+- **Actions** run one after the other, and none is skipped.
+- **Drawing** touches only the visible rows, so a huge diff costs the same as a small one.
+- **An editor in the terminal** gets the keyboard for itself until it closes.
 
 Each frame is wrapped in a synchronized update, so terminals never show half of one. Benchmarks use the end marker to time frames.

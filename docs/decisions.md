@@ -69,6 +69,22 @@ Native is faster everywhere and can hold two versions of the code cheaply, which
 
 **Decision.** Phase 3 starts from the changed symbols and checks only the files that depend on them. Full checks run in the background.
 
+## 2026-12-25: The interface asks Git directly
+
+**Decision.** The interface uses the `git` crate on background threads instead of going through the daemon. The daemon only says that something changed.
+
+**Why.** Changed files appear before the daemon has started, and Git keeps working when the daemon is down. Commits run with the user's own environment, which hooks, signing and editors need.
+
+**Cost.** The CLI and MCP server have to use the same crate. That is one more dependency, not a second implementation.
+
+## 2026-12-25: Shades instead of boxes
+
+**Decision.** Panels are separated by shades of grey and have no borders. The selected row is a lighter shade. Colour is kept for things with a meaning: added, removed, warnings and branch names. The approach comes from Rex and opencode.
+
+**Rules.** knockon sets every colour itself, in a dark and a light version, so it looks the same everywhere. A test requires a contrast of 4.5 for text on every panel. Terminals without full colour get the closest of 256.
+
+**Known limit.** Most terminals don't say whether they are light, so those users have to set `KNOCKON_THEME=light`.
+
 ## 2026-12-25: Product choices
 
 - **Type errors:** the engine's result comes first, then the project's own TypeScript confirms it (Phase 2).
