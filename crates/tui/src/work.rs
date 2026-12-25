@@ -5,6 +5,8 @@ use knockon_git::{
     Blame, Branch, Change, Commit, CommitDetail, Diff, GitError, Repository, Side, Status,
 };
 
+use knockon_run::{Package, Plan, Test, plan_tests, read_packages};
+
 use crate::code::{Source, read_lines};
 use crate::fuzzy::{self, Match};
 
@@ -29,6 +31,10 @@ pub enum Look {
     Source(PathBuf),
     /// The text of each place in a list.
     Lines(Vec<(PathBuf, u32)>),
+    /// The scripts of every package.
+    Packages,
+    /// How to run some tests.
+    Tests(Vec<Test>),
 }
 
 #[derive(Debug)]
@@ -44,6 +50,8 @@ pub enum Loaded {
     Match(Arc<Files>, String, Vec<Match>),
     Source(PathBuf, Result<Source, String>),
     Lines(Vec<(PathBuf, u32)>, Vec<String>),
+    Packages(Result<Vec<Package>, GitError>),
+    Tests(Plan),
 }
 
 /// Every file of the project.
@@ -77,7 +85,7 @@ pub enum Finished {
 }
 
 impl Look {
-    pub const LANES: usize = 11;
+    pub const LANES: usize = 13;
 
     pub fn lane(&self) -> usize {
         match self {
@@ -92,6 +100,8 @@ impl Look {
             Self::Match(..) => 8,
             Self::Source(_) => 9,
             Self::Lines(_) => 10,
+            Self::Packages => 11,
+            Self::Tests(_) => 12,
         }
     }
 }
@@ -137,6 +147,11 @@ impl Loaded {
                 let lines = read_lines(&places);
                 Self::Lines(places, lines)
             }
+            Look::Packages => {
+                let files = repository.files();
+                Self::Packages(files.map(|files| read_packages(repository.root(), &files)))
+            }
+            Look::Tests(tests) => Self::Tests(plan_tests(repository.root(), &tests)),
         }
     }
 }

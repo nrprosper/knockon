@@ -2,6 +2,7 @@ mod refactor;
 
 use knockon_git::{Branch, Change};
 use knockon_protocol::{ImpactPage, NewProblem, Query};
+use knockon_run::Program;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
@@ -43,6 +44,10 @@ pub enum Dialog {
         title: &'static str,
         reason: String,
     },
+    /// Whether code of this project may run, with what was about to start.
+    Run(Vec<Program>),
+    /// Programs that are still running.
+    Quit(Vec<String>),
     /// Whether the project's own TypeScript may run. Holds its version.
     Trust(String),
 }
@@ -139,6 +144,16 @@ impl Dialog {
             Self::Trust(_) => match key.code {
                 KeyCode::Char('y') => answer_trust(true),
                 KeyCode::Char('n') => answer_trust(false),
+                _ => Answer::Stay,
+            },
+            Self::Run(programs) => match key.code {
+                KeyCode::Char('y') => Answer::Do(Effect::TrustAndRun(std::mem::take(programs))),
+                KeyCode::Char('n' | 'q') => Answer::Close,
+                _ => Answer::Stay,
+            },
+            Self::Quit(_) => match key.code {
+                KeyCode::Char('y') | KeyCode::Enter => Answer::Do(Effect::Quit),
+                KeyCode::Char('n' | 'q') => Answer::Close,
                 _ => Answer::Stay,
             },
             Self::Commit { message, .. } => {
@@ -266,6 +281,22 @@ impl Dialog {
                 TRUST.iter().map(|line| Line::raw(*line)).collect(),
                 &[("y", "yes"), ("n", "no"), ("esc", "ask me later")],
             ),
+            Self::Run(programs) => {
+                let shown = programs.iter().map(|program| &*program.shown);
+                let mut lines = some_of(shown, width, theme);
+                lines.push(Line::raw(""));
+                lines.extend(RUN.iter().map(|line| Line::raw(*line)));
+                (
+                    "Run code of this project?".to_owned(),
+                    lines,
+                    &[("y", "yes, run it"), ("n", "no")],
+                )
+            }
+            Self::Quit(titles) => (
+                format!("Stop {} and quit?", count(titles.len(), "program")),
+                some_of(titles.iter().map(String::as_str), width, theme),
+                &[("enter", "stop and quit"), ("esc", "stay")],
+            ),
             Self::Problem { title, reason } => {
                 let lines: Vec<_> = reason.lines().collect();
                 // The end of a hook's output is where the errors are.
@@ -308,19 +339,48 @@ pub fn hints<'a>(hints: &[(&'a str, &'a str)], theme: &Theme) -> Line<'a> {
     Line::from_iter(spans)
 }
 
-const TRUST: [&str; 8] = [
+const RUN: [&str; 5] = [
+    "Scripts and tests can do everything that you can, so only",
+    "say yes to a project you trust.",
+    "",
+    "You are asked once per project. A yes also lets its own",
+    "TypeScript confirm errors.",
+];
+
+const TRUST: [&str; 9] = [
     "knockon finds errors with TypeScript 7, because it is fast.",
     "The project's own version can then confirm them.",
     "",
     "That runs code from this project's node_modules, so only",
     "say yes to a project you trust.",
     "",
-    "You are asked once per project. Press t on this screen to",
-    "change your answer.",
+    "You are asked once per project. A yes also counts for its",
+    "scripts and tests. Press t on this screen to change your",
+    "answer.",
 ];
 
 fn answer_trust(is_allowed: bool) -> Answer {
     Answer::Do(Effect::Ask(Topic::Trust, Query::SetTrust { is_allowed }))
+}
+
+/// The first few of a list, and how many more there are.
+fn some_of<'a>(
+    texts: impl ExactSizeIterator<Item = &'a str>,
+    width: u16,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let rest = texts.len().saturating_sub(PLACES_SHOWN);
+    let mut lines: Vec<_> = texts
+        .take(PLACES_SHOWN)
+        .map(|text| {
+            let text = Span::styled(printable(text.as_bytes()), theme.strong);
+            row(vec![text], Vec::new(), width)
+        })
+        .collect();
+    if rest > 0 {
+        lines.push(Line::styled(format!("and {rest} more"), theme.muted));
+    }
+    lines
 }
 
 fn submit(input: &mut Input, key: &KeyEvent, action: fn(String) -> Action) -> Answer {

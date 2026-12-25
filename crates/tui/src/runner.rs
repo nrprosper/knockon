@@ -1,13 +1,15 @@
+use std::ffi::OsString;
 use std::io::{self, stdout};
 use std::path::Path;
 use std::process::{self, Command, Stdio};
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use knockon_client::{Client, ClientEvent};
 use knockon_git::Repository;
+use knockon_run::{Program, Size, Terminal, TerminalEvent};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
     DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
@@ -18,21 +20,26 @@ use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdat
 use crate::app::{App, Message};
 use crate::editor::{Editor, missing_editor};
 use crate::effect::Effect;
-use crate::event::AppEvent;
+use crate::event::{AppEvent, ProgramEvent};
 use crate::input::{Keyboard, is_terminal_gone};
 use crate::jobs::Jobs;
 use crate::theme::Theme;
 use crate::{text, view};
 
-// Daemon messages can arrive in floods. Key presses skip this wait.
-const DAEMON_REDRAW_EVERY: Duration = Duration::from_millis(33);
+/// How long programs may take to stop when knockon quits.
+const STOP_WITHIN: Duration = Duration::from_secs(3);
 
 type OnClientEvent = Box<dyn Fn(ClientEvent) + Send>;
 
 /// Runs the interface until the user quits. `connect` is called after the first frame.
-pub fn run(root: &Path, connect: impl FnOnce(OnClientEvent) -> Client) -> io::Result<()> {
+/// Programs are run by `starter`, which has to give each of them its own terminal.
+pub fn run(
+    root: &Path,
+    starter: Vec<OsString>,
+    connect: impl FnOnce(OnClientEvent) -> Client,
+) -> io::Result<()> {
     let mut terminal = open_terminal()?;
-    let result = show(&mut terminal, root, connect);
+    let result = show(&mut terminal, root, starter, connect);
     // There is nothing left to restore then, and libraries crash when they try.
     if is_terminal_gone() {
         process::exit(1);
@@ -60,11 +67,14 @@ struct Runner<'a> {
     jobs: Jobs,
     keyboard: Arc<Keyboard>,
     client: Option<Client>,
+    starter: Vec<OsString>,
+    events: Sender<AppEvent>,
 }
 
 fn show(
     terminal: &mut DefaultTerminal,
     root: &Path,
+    starter: Vec<OsString>,
     connect: impl FnOnce(OnClientEvent) -> Client,
 ) -> io::Result<()> {
     let mut app = App::new(root.to_owned(), text::now);
@@ -81,13 +91,18 @@ fn show(
         repository,
         keyboard: Keyboard::start(sender.clone()),
         client: None,
+        starter,
+        events: sender.clone(),
     };
     let first = runner.app.refresh();
     runner.perform(first)?;
     runner.client = Some(connect(Box::new(move |event| {
         let _ = sender.send(AppEvent::Daemon(event));
     })));
-    runner.run(&events)
+    let result = runner.run(&events);
+    // Nothing that was started here outlives knockon.
+    runner.app.run.stop_all(Instant::now() + STOP_WITHIN);
+    result
 }
 
 impl Runner<'_> {
@@ -109,11 +124,11 @@ impl Runner<'_> {
             return Ok(false);
         };
         loop {
-            let is_urgent = event.is_urgent();
+            let patience = event.patience();
             let effects = self.app.handle(event);
             self.perform(effects)?;
-            let wait = DAEMON_REDRAW_EVERY.saturating_sub(drawn.elapsed());
-            if is_urgent || wait.is_zero() {
+            let wait = patience.saturating_sub(drawn.elapsed());
+            if wait.is_zero() {
                 return Ok(true);
             }
             event = match events.recv_timeout(wait) {
@@ -136,6 +151,7 @@ impl Runner<'_> {
                     }
                 }
                 Effect::Edit { file, line } => self.edit(&file, line)?,
+                Effect::Start { id, program, size } => self.start(id, *program, size),
                 Effect::CommitInEditor(message) => {
                     let mut commit = self.repository.interactive();
                     commit.args(["commit", "--edit", "--message", &message]);
@@ -154,10 +170,32 @@ impl Runner<'_> {
                 | Effect::AskTrust(_)
                 | Effect::AskName(..)
                 | Effect::AskPath(_)
-                | Effect::Preview(..) => {}
+                | Effect::Preview(..)
+                | Effect::Run(_)
+                | Effect::TrustAndRun(_)
+                | Effect::Test { .. }
+                | Effect::Quit => {}
             }
         }
         Ok(())
+    }
+
+    // On another thread, because a slow disk can hold up the start of a program.
+    fn start(&self, id: u64, program: Program, size: Size) {
+        let (starter, events) = (self.starter.clone(), self.events.clone());
+        thread::spawn(move || {
+            let hears = events.clone();
+            let on_event = move |event| {
+                let event = match event {
+                    TerminalEvent::Printed => ProgramEvent::Printed,
+                    TerminalEvent::Ended(exit) => ProgramEvent::Ended(exit),
+                };
+                let _ = hears.send(AppEvent::Program(id, event));
+            };
+            let terminal = Terminal::start(&starter, &program, size, on_event);
+            let terminal = terminal.map_err(|error| error.to_string());
+            let _ = events.send(AppEvent::Program(id, ProgramEvent::Started(terminal)));
+        });
     }
 
     fn edit(&mut self, file: &Path, line: u32) -> io::Result<()> {

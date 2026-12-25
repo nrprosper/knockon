@@ -66,6 +66,17 @@ impl CodePage {
                     .into_iter()
                     .collect()
             }
+            KeyCode::Char('t') if is_plain => {
+                let line = Some(self.viewer.line());
+                vec![Effect::Test {
+                    file: self.file(),
+                    line,
+                }]
+            }
+            KeyCode::Char('T') => vec![Effect::Test {
+                file: self.file(),
+                line: None,
+            }],
             KeyCode::Char('e') if is_plain => vec![Effect::Edit {
                 file: self.file(),
                 line: self.viewer.line(),

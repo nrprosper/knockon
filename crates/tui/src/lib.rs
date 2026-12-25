@@ -10,10 +10,12 @@ mod fuzzy;
 mod help;
 mod input;
 mod jobs;
+mod keys;
 mod lookup;
 mod questions;
 mod refactoring;
 mod runner;
+mod running;
 mod screens;
 #[cfg(test)]
 mod tests;

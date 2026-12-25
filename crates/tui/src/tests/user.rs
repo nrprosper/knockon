@@ -1,12 +1,14 @@
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::Receiver;
 use std::{env, fs, process};
 
 use knockon_client::ClientEvent;
 use knockon_git::Repository;
 use knockon_protocol::{IndexState, PROTOCOL_VERSION, ServerMessage};
-use ratatui::Terminal;
+use knockon_run::{Exit, Program, Terminal};
+use ratatui::Terminal as Drawn;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -14,7 +16,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::daemon::{Daemon, problem};
 use crate::app::App;
 use crate::effect::Effect;
-use crate::event::AppEvent;
+use crate::event::{AppEvent, ProgramEvent};
 use crate::work::{Finished, Loaded};
 use crate::{theme, view};
 
@@ -27,6 +29,8 @@ pub struct User {
     /// What the runner would have opened: an editor or a commit message.
     pub opened: Vec<Effect>,
     pub daemon: Daemon,
+    /// Programs that would run now, with what was typed into them.
+    pub started: Vec<(u64, Program, Receiver<Vec<u8>>)>,
     repository: Repository,
 }
 
@@ -42,6 +46,7 @@ impl User {
             root,
             opened: Vec::new(),
             daemon: Daemon::default(),
+            started: Vec::new(),
         };
         user.app.project = "shop".to_owned();
         user.git(&["init", "--quiet", "--initial-branch=main"]);
@@ -166,6 +171,32 @@ impl User {
         }
     }
 
+    /// Lets the program that was started last print something.
+    pub fn print(&mut self, text: &str) {
+        let id = self.started.last().unwrap().0;
+        let screen = self.app.run.terminal(id);
+        screen.look().print(text.replace('\n', "\r\n").as_bytes());
+        self.send(AppEvent::Program(id, ProgramEvent::Printed));
+    }
+
+    pub fn end(&mut self, code: i32) {
+        let id = self.started.last().unwrap().0;
+        self.send(AppEvent::Program(id, ProgramEvent::Ended(Exit::Code(code))));
+    }
+
+    /// What was typed into the program that was started last.
+    pub fn typed(&self) -> String {
+        let bytes: Vec<_> = self
+            .started
+            .last()
+            .unwrap()
+            .2
+            .try_iter()
+            .flatten()
+            .collect();
+        String::from_utf8(bytes).unwrap()
+    }
+
     pub fn screen(&mut self, width: u16, height: u16) -> String {
         self.draw(width, height).backend().to_string()
     }
@@ -174,8 +205,8 @@ impl User {
         self.draw(width, height).backend().buffer().clone()
     }
 
-    fn draw(&mut self, width: u16, height: u16) -> Terminal<TestBackend> {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    fn draw(&mut self, width: u16, height: u16) -> Drawn<TestBackend> {
+        let mut terminal = Drawn::new(TestBackend::new(width, height)).unwrap();
         let theme = theme::for_tests();
         terminal
             .draw(|frame| view::draw(frame, &mut self.app, &theme))
@@ -196,6 +227,11 @@ impl User {
                         self.send(AppEvent::Daemon(ClientEvent::Message(answer)));
                     }
                     continue;
+                }
+                Effect::Start { id, program, size } => {
+                    let (terminal, typed) = Terminal::without_program(size);
+                    self.started.push((id, *program, typed));
+                    AppEvent::Program(id, ProgramEvent::Started(Ok(terminal)))
                 }
                 other => {
                     self.opened.push(other);
@@ -220,6 +256,7 @@ fn key_event(name: &str) -> KeyEvent {
         "esc" => KeyCode::Esc,
         "backspace" => KeyCode::Backspace,
         "space" => KeyCode::Char(' '),
+        "ctrl+g" => return KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL),
         "ctrl+c" => return KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
         "ctrl+o" => return KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL),
         "alt+x" => return KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT),

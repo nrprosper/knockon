@@ -6,7 +6,7 @@ pub type Keys = &'static [(&'static str, &'static str)];
 
 pub const EVERYWHERE: Keys = &[
     ("f s", "find a file, find a symbol"),
-    ("1-6", "changes, history, branches, problems, impact, nest"),
+    ("1-7", "the screens that are named at the top"),
     ("j k", "move, also with the arrow keys"),
     ("g G", "first and last, ctrl+d and ctrl+u by half a page"),
     ("U", "undo the last refactoring, after a preview"),
@@ -48,6 +48,7 @@ const IMPACT: Keys = &[
     ("tab", "between the changes and what they reach"),
     ("enter", "open the code"),
     ("e", "open in your editor"),
+    ("t", "run the selected test, or all that the change reaches"),
     ("a", "all edits, only staged ones, or the whole branch"),
 ];
 
@@ -57,6 +58,21 @@ const NEST: Keys = &[
     ("tab", "between the list and the details"),
     ("enter", "open the code"),
     ("e", "open in your editor"),
+];
+
+const RUN: Keys = &[
+    ("enter", "run a script, or type in a running program"),
+    ("ctrl+g", "leave the terminal, every other key goes to it"),
+    ("t", "open a terminal"),
+    ("x R", "stop or remove, run again"),
+    ("tab", "between the list and the output, to scroll it"),
+    (
+        "n p",
+        "next and previous place in the code that the output names",
+    ),
+    ("e", "open such a place in your editor, or with enter here"),
+    ("v", "keep on screen beside the others"),
+    ("/", "show only what fits some words"),
 ];
 
 const BLAME: Keys = &[
@@ -71,6 +87,10 @@ const CODE: Keys = &[
     ("u", "everything that uses the name"),
     ("i", "what implements it"),
     ("o", "everything in this file"),
+    (
+        "t T",
+        "run the test under the cursor, or the whole test file",
+    ),
     ("R P", "rename it, change its parameters"),
     ("M", "move this file or its folder"),
     ("H L", "scroll sideways"),
@@ -109,6 +129,7 @@ pub fn keys_of(app: &App) -> Keys {
         (Some(Page::Places(_)), _) => PLACES,
         (Some(Page::Preview(_)), _) => PREVIEW,
         (Some(Page::Signature(_)), _) => SIGNATURE,
+        (Some(Page::Run), _) | (None, Tab::Run) => RUN,
         (None, Tab::Changes) => CHANGES,
         (None, Tab::History) => HISTORY,
         (None, Tab::Branches) => BRANCHES,

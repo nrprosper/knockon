@@ -7,11 +7,15 @@ use std::{env, io, thread};
 use knockon_client::{Client, runtime_directory};
 use knockon_protocol::Endpoint;
 
+use crate::arguments::LEAD;
+
 pub fn run(root: &Path) -> io::Result<()> {
     let endpoint = Endpoint::new(&runtime_directory(), root);
     let (project, log) = (root.to_owned(), endpoint.log.clone());
     let launch = Box::new(move || launch_daemon(&project, &log));
-    knockon_tui::run(root, |on_event| {
+    // This path still works after knockon was updated on disk.
+    let starter = ["/proc/self/exe", LEAD].map(Into::into).to_vec();
+    knockon_tui::run(root, starter, |on_event| {
         Client::start(endpoint, "tui", launch, on_event)
     })
 }

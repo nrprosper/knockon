@@ -12,6 +12,7 @@ knockon-client.workspace = true
 knockon-daemon.workspace = true
 knockon-engine.workspace = true
 knockon-protocol.workspace = true
+knockon-run.workspace = true
 knockon-tui.workspace = true
 rustix = { workspace = true, features = ["process"] }
 

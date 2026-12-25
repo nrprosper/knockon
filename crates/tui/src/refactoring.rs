@@ -89,7 +89,7 @@ impl App {
                 match page {
                     Page::Code(page) => page.follow(&from, &to),
                     Page::Places(page) => page.follow(&from, &to),
-                    Page::Blame(_) | Page::Preview(_) | Page::Signature(_) => {}
+                    Page::Blame(_) | Page::Preview(_) | Page::Signature(_) | Page::Run => {}
                 }
             }
         }

@@ -1,0 +1,18 @@
+---
+source: crates/tui/src/tests/run.rs
+expression: "user.screen(90, 14)"
+---
+" knockon   1  2  3  4  5  6  7 Run 1                                         main   ready "
+" Started                      pnpm run dev                                        running "
+"  dev        ▎                                                                            "
+"             ▎  Stop 1 program and quit?                                                  "
+" Scripts     ▎                                                                            "
+"  dev  nest s▎  dev                                                                       "
+"  build  nest▎                                                                            "
+"  test  jest ▎  enter stop and quit   esc stay                                            "
+"             ▎                                                                            "
+" apps/web                                                                                 "
+"  dev  vite                                                                               "
+"  lint  eslint .                                                                          "
+"                                                                                          "
+" enter type   x stop   n place in code   tab output              f find   ? keys   q quit "

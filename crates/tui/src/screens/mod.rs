@@ -11,6 +11,7 @@ mod nest;
 mod places;
 mod preview;
 mod problems;
+mod run;
 mod signature;
 
 use knockon_protocol::Location;
@@ -31,6 +32,7 @@ pub use nest::Nest;
 pub use places::PlacesPage;
 pub use preview::PreviewPage;
 pub use problems::Problems;
+pub use run::Run;
 pub use signature::SignaturePage;
 
 const NARROW: u16 = 80;

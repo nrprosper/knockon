@@ -17,7 +17,7 @@ fn at(user: &User, file: &str, line: u32) -> Location {
 }
 
 /// `find` is changed and breaks `place`, and `mail` is gone.
-fn pages(user: &User) -> Vec<ImpactPage> {
+pub fn pages(user: &User) -> Vec<ImpactPage> {
     let change = |id, name: &str, container: Option<&str>, edit, location| ChangedSymbol {
         id,
         name: name.to_owned(),
