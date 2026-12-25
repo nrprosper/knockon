@@ -89,6 +89,7 @@ impl Session {
             .env("XDG_RUNTIME_DIR", runtime)
             .env("XDG_STATE_HOME", folder.join("state"))
             .env("KNOCKON_ENGINE", engine)
+            .env("SHELL", "/bin/sh")
             .env("EDITOR", folder.join(editor))
             .env_remove("VISUAL")
             .stdin(Stdio::from(terminal.try_clone().unwrap()))
@@ -363,4 +364,57 @@ impl Drop for Session {
             self.stop_daemon();
         }
     }
+}
+
+#[test]
+fn a_shell_inside_takes_every_key_until_the_user_leaves() {
+    let mut session = Session::start("shell", "none");
+    session.wait_for("a.ts");
+    session.press("7t");
+    session.wait_for("ctrl+g");
+    session.press("echo $((40 + 2))q\r");
+    session.wait_for("42q");
+    // Stops a program in the shell, and neither the shell nor knockon.
+    session.press("sleep 60\r");
+    session.press("\x03");
+    session.press("echo $((50 + 5))\r");
+    session.wait_for("55");
+    session.press("\x07q");
+    session.wait_for("Stop 1 program and quit?");
+    session.press("\r");
+    assert!(Session::exit(&mut session.child).success());
+    fs::remove_dir_all(&session.folder).unwrap();
+}
+
+#[test]
+fn runs_a_test_after_a_yes_and_leaves_nothing_behind() {
+    let files = [
+        ("package.json", r#"{"scripts": {"test": "jest"}}"#),
+        ("a.spec.ts", "it('works', () => {});\n"),
+        (
+            "node_modules/.bin/jest",
+            "#!/bin/sh\necho $$ > process\necho \"asked for $2\"\nsleep 60\n",
+        ),
+    ];
+    let mut session = Session::open("tests", "none", &files, false);
+    let project = session.folder.join("project");
+    let jest = project.join("node_modules/.bin/jest");
+    fs::set_permissions(jest, fs::Permissions::from_mode(0o755)).unwrap();
+    session.wait_for("a.spec.ts");
+    session.press("fa.spec\r");
+    session.wait_for("line 1");
+    session.press("T");
+    session.wait_for("Run code of this project?");
+    assert!(!project.join("process").exists());
+    session.press("y");
+    session.wait_for("asked for a.spec.ts");
+    let process = fs::read_to_string(project.join("process")).unwrap();
+    let process = Path::new("/proc").join(process.trim());
+    assert!(process.exists());
+    session.press("q");
+    session.wait_for("Stop 1 program and quit?");
+    session.press("\r");
+    assert!(Session::exit(&mut session.child).success());
+    assert!(!process.exists());
+    fs::remove_dir_all(&session.folder).unwrap();
 }

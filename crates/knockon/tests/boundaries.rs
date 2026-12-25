@@ -39,7 +39,12 @@ const ALLOWED: [(&str, &[&str]); 12] = [
     ),
     (
         "knockon-tui",
-        &["knockon-client", "knockon-git", "knockon-protocol"],
+        &[
+            "knockon-client",
+            "knockon-git",
+            "knockon-protocol",
+            "knockon-run",
+        ],
     ),
     (
         "knockon",
@@ -49,6 +54,7 @@ const ALLOWED: [(&str, &[&str]); 12] = [
             "knockon-engine",
             "knockon-git",
             "knockon-protocol",
+            "knockon-run",
             "knockon-tui",
         ],
     ),
