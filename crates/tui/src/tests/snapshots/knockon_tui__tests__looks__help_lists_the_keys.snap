@@ -2,7 +2,7 @@
 source: crates/tui/src/tests/looks.rs
 expression: "user.screen(90, 26)"
 ---
-" knockon   1 Changes 3  2  3  4  5  6                                   main   connecting "
+" knockon   1 Changes 3  2  3  4  5  6  7                                main   connecting "
 " Staged                      1  src/orders.ts +1 -1                                       "
 "  orders.ts  ▎                                                                            "
 " Changes     ▎  Keys                                                                      "
@@ -17,7 +17,7 @@ expression: "user.screen(90, 26)"
 "             ▎  e b    open in your editor, who changed each line                         "
 "             ▎                                                                            "
 "             ▎  f s    find a file, find a symbol                                         "
-"             ▎  1-6    changes, history, branches, problems, impact, nest                 "
+"             ▎  1-7    the screens that are named at the top                              "
 "             ▎  j k    move, also with the arrow keys                                     "
 "             ▎  g G    first and last, ctrl+d and ctrl+u by half a page                   "
 "             ▎  U      undo the last refactoring, after a preview                         "

@@ -1,16 +1,24 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+/// No folder that someone would open is called this.
+pub const LEAD: &str = "--lead-terminal";
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Open(Option<PathBuf>),
     Daemon(Option<PathBuf>),
+    /// Runs a program as the leader of a new terminal. Only knockon itself asks for it.
+    Lead(Vec<OsString>),
     Help,
     Version,
 }
 
 pub fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command, String> {
     let mut arguments = arguments.peekable();
+    if arguments.next_if(|argument| argument == LEAD).is_some() {
+        return Ok(Command::Lead(arguments.collect()));
+    }
     let is_daemon = arguments.next_if(|argument| argument == "daemon").is_some();
     let mut folder = None;
     for argument in arguments {
@@ -49,6 +57,8 @@ mod tests {
         );
         assert_eq!(parsed(&["daemon", "--help"]), Ok(Command::Help));
         assert_eq!(parsed(&["-V"]), Ok(Command::Version));
+        let words = vec!["ls".into(), "--help".into()];
+        assert_eq!(parsed(&[LEAD, "ls", "--help"]), Ok(Command::Lead(words)));
     }
 
     #[test]

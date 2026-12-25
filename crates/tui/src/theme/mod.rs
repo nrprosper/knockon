@@ -1,6 +1,11 @@
+mod contrast;
+mod program;
+
 use std::env;
 
 use ratatui::style::{Color, Modifier, Style};
+
+use program::ProgramColours;
 
 /// Panels differ by shade instead of borders, and colour is kept for things with a meaning.
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +34,7 @@ pub struct Theme {
     pub code_type: Style,
     pub code_text: Style,
     pub code_punctuation: Style,
+    pub program: ProgramColours,
 }
 
 /// A colour, and the closest one in the 256 that older terminals have.
@@ -56,6 +62,7 @@ struct Palette {
     code_type: Shade,
     code_text: Shade,
     code_punctuation: Shade,
+    program: [Shade; 16],
 }
 
 const DARK: Palette = Palette {
@@ -80,6 +87,24 @@ const DARK: Palette = Palette {
     code_type: (0x93c1c4, 109),
     code_text: (0xc9b48e, 180),
     code_punctuation: (0x92929b, 246),
+    program: [
+        (0x3a3a41, 237),
+        (0xe67f74, 174),
+        (0x8fca93, 114),
+        (0xe6b562, 179),
+        (0x7fabea, 110),
+        (0xb99fdc, 140),
+        (0x93c1c4, 109),
+        (0xd6d6da, 252),
+        (0x92929b, 246),
+        (0xf29b91, 210),
+        (0xa9dcac, 151),
+        (0xf2cb87, 222),
+        (0xa3c4f3, 153),
+        (0xcfbaea, 183),
+        (0xb0d8da, 152),
+        (0xf4f4f6, 231),
+    ],
 };
 
 const LIGHT: Palette = Palette {
@@ -104,6 +129,24 @@ const LIGHT: Palette = Palette {
     code_type: (0x1f6a72, 23),
     code_text: (0x7d5a14, 94),
     code_punctuation: (0x67676d, 242),
+    program: [
+        (0x2b2b2f, 235),
+        (0xb3342a, 124),
+        (0x26702f, 28),
+        (0x8f5b00, 94),
+        (0x2b5fb3, 25),
+        (0x764ba3, 97),
+        (0x1f6a72, 23),
+        (0xcfcfcb, 251),
+        (0x6b6b71, 242),
+        (0xc2382d, 160),
+        (0x2c7d36, 28),
+        (0x946000, 94),
+        (0x3169c4, 26),
+        (0x8254b3, 97),
+        (0x24757e, 30),
+        (0xffffff, 231),
+    ],
 };
 
 impl Theme {
@@ -148,6 +191,7 @@ impl Theme {
             code_type: front(palette.code_type),
             code_text: front(palette.code_text),
             code_punctuation: front(palette.code_punctuation),
+            program: ProgramColours::new(&palette.program, palette.text, palette.base, color),
         }
     }
 }
@@ -168,6 +212,7 @@ pub fn for_tests() -> Theme {
 
 #[cfg(test)]
 mod tests {
+    use super::contrast::contrast;
     use super::*;
 
     #[test]
@@ -210,22 +255,5 @@ mod tests {
                 assert!(contrast(row.0, palette.text.0) >= 4.5);
             }
         }
-    }
-
-    fn contrast(one: u32, other: u32) -> f64 {
-        let (one, other) = (brightness(one), brightness(other));
-        (one.max(other) + 0.05) / (one.min(other) + 0.05)
-    }
-
-    fn brightness(color: u32) -> f64 {
-        let part = |shift: u32| {
-            let value = f64::from((color >> shift) & 0xff) / 255.0;
-            if value <= 0.04045 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
     }
 }

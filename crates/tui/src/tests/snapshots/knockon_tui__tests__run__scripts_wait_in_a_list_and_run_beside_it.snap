@@ -1,0 +1,20 @@
+---
+source: crates/tui/src/tests/run.rs
+expression: "user.screen(110, 16)"
+---
+" knockon   1 Changes  2 History  3 Branches  4 Problems  5 Impact  6 Nest  7 Run           shop  main   ready "
+" Scripts                            Run a script with enter, or open a terminal with t                        "
+"  dev  nest start --watch                                                                                     "
+"  build  nest build                                                                                           "
+"  test  jest                                                                                                  "
+"                                                                                                              "
+" apps/web                                                                                                     "
+"  dev  vite                                                                                                   "
+"  lint  eslint .                                                                                              "
+"                                                                                                              "
+"                                                                                                              "
+"                                                                                                              "
+"                                                                                                              "
+"                                                                                                              "
+"                                                                                                              "
+" enter run   t terminal   / filter                                                   f find   ? keys   q quit "

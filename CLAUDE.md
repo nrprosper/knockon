@@ -12,6 +12,7 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It shows what a ch
 | `crates/nest` | Reads modules, providers, routes and guards from the code. Uses `engine` and `git` |
 | `crates/impact` | Follows edits to usages, routes, tests and new type errors. Uses `engine`, `git` and `nest` |
 | `crates/refactor` | Plans renames, moves and new parameters, writes them and undoes them. The only crate that writes project files. Uses `engine` and `git` |
+| `crates/run` | Finds scripts and tests, and runs programs in terminals of their own. Depends on no other crate |
 | `crates/daemon` | Socket server, sessions, lifecycle, file watching |
 | `crates/client` | Connects to the daemon and starts it. Shared by every front end |
 | `crates/tui` | The Ratatui interface: `screens/`, shared `widgets/`, `code/` for reading source, and `tests/` that drive it against real repositories |
@@ -38,6 +39,7 @@ scripts/prepare-fixture.sh                    # the sample app as its own Git pr
 target/release/knockon target/nest-sample     # try it
 target/release/knockon-bench ui target/nest-sample
 target/release/knockon-bench git target/nest-sample   # large diff, long history
+target/release/knockon-bench run target/nest-sample   # typing in a terminal, a flood of output
 target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>          # search, definitions, errors in one file
 target/release/knockon-bench impact <git root>        # edits files and puts them back. Refuses a project with changes
@@ -56,7 +58,7 @@ pnpm --dir tools/engine-compare fixture       # both engines against the labels
 4. **Never block the interface.** Socket, engine and Git work happen on other threads.
 5. **Never lower a target quietly.** Report the number.
 6. **Keep crate boundaries.** `crates/knockon/tests/boundaries.rs` lists what each crate may use.
-7. **Never run a project's own code**, its TypeScript included, before the user allowed it for that project. The daemon enforces this.
+7. **Never run a project's own code**, its TypeScript included, before the user allowed it for that project. The daemon enforces this for TypeScript, and `App::run_programs` for scripts and tests.
 8. **Expected fixture answers are written by hand**, never copied from an engine's output.
 9. **No private code.** Nothing from a private repository goes into this one, including names and benchmark output.
 10. **Ask before adding a dependency.** Pin exact versions.

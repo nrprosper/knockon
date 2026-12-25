@@ -146,6 +146,7 @@ impl App {
                     is_allowed,
                 },
             ) => {
+                self.is_trusted = is_allowed;
                 self.problems.set_trust(typescript.clone(), is_allowed);
                 if let (Some(version), None) = (typescript, is_allowed)
                     && self.is_showing_problems()
@@ -154,6 +155,21 @@ impl App {
                     self.dialog = Some(Dialog::Trust(version));
                 }
                 return self.problems.confirm();
+            }
+            (
+                Topic::Allowed,
+                Response::Trust {
+                    typescript,
+                    is_allowed,
+                },
+            ) => {
+                self.is_trusted = is_allowed;
+                if is_allowed == Some(true) {
+                    self.problems.set_trust(typescript, is_allowed);
+                }
+            }
+            (Topic::Tests, Response::Outline { symbols }) => {
+                return self.show_tests_of_file(&symbols);
             }
             _ => {}
         }

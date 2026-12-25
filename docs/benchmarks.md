@@ -44,6 +44,23 @@ Time from starting knockon until the changed files are on screen, over 20 starts
 | Sample app | 8.8 ms | 10.0 ms | 10.2 ms |
 | `novu`, 10,843 TypeScript files | 62.2 ms | 70.9 ms | 76.4 ms |
 
+## Terminals
+
+Letters are typed into a shell inside knockon, and timed until the shell's answer is drawn. For the flood, a program prints without a pause while the help is opened and closed. 150 key presses each, 20 starts.
+
+| Measure | p50 | p95 | Worst | Limit | Result |
+|---|---|---|---|---|---|
+| Letter typed in a shell, sample app | 1.4 ms | 10.5 ms | 10.6 ms | 16 ms | pass |
+| Letter typed in a shell, `novu` | 1.4 ms | 1.8 ms | 10.8 ms | 16 ms | pass |
+| Redraw while a program floods, sample app | 1.5 ms | 2.6 ms | 4.1 ms | 16 ms | pass |
+| Redraw while a program floods, `novu` | 1.7 ms | 2.9 ms | 5.4 ms | 16 ms | pass |
+| Shell ready for typing, `novu` | 12.9 ms | 13.8 ms | 13.9 ms | - | - |
+| Scripts on screen, `novu` | 86.9 ms | 101.2 ms | 152.8 ms | - | - |
+
+- **Letters** sometimes wait up to 8 ms, because output is drawn at most once in that time.
+- **The first version missed:** 43 ms at p95 during a flood, because the program took every turn at the screen. The interface now goes first.
+- **Memory** of the interface is 17 MB after the flood.
+
 ## Usages on a large monorepo
 
 `novuhq/novu` at `e239502`: 10,843 files in 59 projects, asked through the daemon's socket. Each group has 8 symbols, asked 15 times.
@@ -188,6 +205,17 @@ Each was broken on purpose:
 | Barrels that keep the old name | Two refactoring tests fail |
 | Names that would mean something else ignored | A refactoring test fails |
 | `jest.mock` forgotten in a move | Three refactoring tests fail |
+| Scripts that run without a yes | Two interface tests fail |
+| `Enter` that counts as a yes to running code | An interface test fails |
+| Keys that reach knockon while a program has them | Three interface tests fail |
+| Quitting without asking while a program runs | An interface test fails |
+| Only the first process of a program stopped | A test with real programs fails |
+| Every print announced | A test with real programs fails. It was made stricter because the first try went unnoticed |
+| Uncertain test names used | Two tests of the `run` crate fail |
+| Special letters in test names not escaped | A test of the `run` crate fails |
+| Programs that ask for the cursor get no answer | A terminal test fails |
+| Letters typed before the shell is there are lost | An interface test fails. It was written because the first try went unnoticed |
+| Unreadable colours allowed | A theme test fails |
 | Engine that opens a network socket | `check-promises.sh` fails |
 | Engine that edits a project file | `check-promises.sh` fails |
 | Version that indexed only part of a monorepo | Fails: "had 1 usages, then 5" |
@@ -198,6 +226,7 @@ Each was broken on purpose:
 scripts/prepare-fixture.sh
 target/release/knockon-bench ui target/nest-sample
 target/release/knockon-bench git <git root>
+target/release/knockon-bench run <git root>
 target/release/knockon-bench usages <git root>
 target/release/knockon-bench code <git root>
 target/release/knockon-bench impact <git root>     # only on a project without changes

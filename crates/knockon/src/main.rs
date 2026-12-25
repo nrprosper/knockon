@@ -23,6 +23,14 @@ fn main() -> ExitCode {
     let result = match arguments::parse(env::args_os().skip(1)) {
         Ok(Command::Open(folder)) => open(folder).and_then(|root| interface::run(&root)),
         Ok(Command::Daemon(folder)) => open(folder).and_then(daemon::run),
+        Ok(Command::Lead(words)) => {
+            let error = knockon_run::become_leader(&words);
+            let program = words
+                .first()
+                .map(|word| word.to_string_lossy().into_owned());
+            eprintln!("Can't start {}: {error}", program.unwrap_or_default());
+            return ExitCode::from(127);
+        }
         Ok(Command::Help) => {
             println!("{HELP}");
             Ok(())

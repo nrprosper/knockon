@@ -18,12 +18,12 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 | 3. Impact | Usages, new type errors and affected tests for each change | In review |
 | 4. NestJS | Module graph, DI providers, routes, guards | In review |
 | 5. Refactoring | Rename, move, change signature | In review |
-| 6. Run | Scripts, tests, terminal panes | Planned |
+| 6. Run | Scripts, tests, terminal panes | In review |
 | 7. Agents | CLI and MCP server for coding agents | Planned |
 
 ## Promises
 
-- **Private.** No telemetry and no network calls. CI traces a real run to prove it.
+- **Private.** No telemetry and no network calls. CI traces a real run to prove it. Only programs that you start yourself can use the network.
 - **Careful.** Your files never change without a preview and your confirmation.
 - **Fast.** First frame under 50 ms, key presses under 16 ms, usages under 200 ms. Measured results, including misses, are in [docs/benchmarks.md](docs/benchmarks.md).
 
@@ -42,7 +42,7 @@ target/release/knockon ~/code/my-nest-app
 |---|---|
 | `f` | Find a file. `users:42` goes to line 42 |
 | `s` | Find a class, function, method or other symbol |
-| `1` to `6` | Changes, history, branches, problems, impact, NestJS |
+| `1` to `7` | Changes, history, branches, problems, impact, NestJS, run |
 | `j` `k`, arrows, `g` `G` | Move, first, last |
 | `Tab` | Between the list and the diff |
 | `n` `p` | Next and previous change in a diff |
@@ -96,6 +96,28 @@ With the cursor on a name in a file, press `R` to rename it, `P` to change its p
 
 Only `y` writes the changes. `U` takes the last one back, also after a restart, and refuses if you edited those files since. Names in comments, strings and other kinds of files stay as they are. Files that still mention a moved path are listed.
 
+### Scripts, tests and terminals
+
+Press `7`. The scripts of every `package.json` are on the left, and what runs is on the right, in a real terminal with colours. Full-screen programs such as `htop` and `nano` work too.
+
+![A server and a failing test side by side, with the place in the code marked](docs/images/run.png)
+
+| Key | Action |
+|---|---|
+| `Enter` | Run a script. On a running program, type into it |
+| `Ctrl+G` | Leave the terminal. Every other key goes to the program |
+| `t` | Open your shell |
+| `x` `R` | Stop, run again |
+| `v` | Keep on screen beside the others |
+| `Tab` | Scroll the output |
+| `n` `p` | Next and previous place in your code that the output names. `Enter` opens it |
+
+**Tests** start where you need them. In a test file, `t` runs the test under the cursor and `T` the whole file. On the impact screen, `t` runs the tests that your change reaches. `Esc` takes you back.
+
+knockon runs tests with your own `test` script, and only adds which files to run. It knows Jest, Vitest, Mocha and `node --test`.
+
+Before the first script or test of a project, knockon asks whether its code may run. When you quit, everything you started is stopped.
+
 ### Reading code
 
 ![Changed files on the left, and the diff of the selected one on the right](docs/images/changes.png)
@@ -108,6 +130,7 @@ In a file, `h` and `l` move from name to name:
 | `u` `i` | Usages, implementations |
 | `o` | Everything declared in this file |
 | `R` `M` `P` | Rename, move the file or its folder, change parameters |
+| `t` `T` | Run the test under the cursor, or the whole test file |
 | `Esc` | Back |
 
 ![Every usage of a method, with the code beside it](docs/images/usages.png)

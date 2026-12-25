@@ -2,7 +2,7 @@
 source: crates/tui/src/tests/impact.rs
 expression: "user.screen(130, 16)"
 ---
-" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact 1  6 Nest                                shop  main   ready "
+" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact 1  6 Nest  7 Run                         shop  main   ready "
 " Not committed  1 new error  compared with the last commit                                                                        "
 " All changes                      breaks 1  2 uses   Breaks  1                                                                    "
 " M find  Users                    breaks 1  2 uses     Object is possibly 'undefined'.                            src/orders.ts:4 "
@@ -17,4 +17,4 @@ expression: "user.screen(130, 16)"
 "                                                                                                                                  "
 "                                                                                                                                  "
 "                                                                                                                                  "
-" enter look closer   a only staged                                                                       f find   ? keys   q quit "
+" enter look closer   t run tests   a only staged                                                         f find   ? keys   q quit "

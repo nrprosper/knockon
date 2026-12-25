@@ -2,7 +2,7 @@
 source: crates/tui/src/tests/code.rs
 expression: "user.screen(120, 16)"
 ---
-" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact  6 Nest                        shop  main   ready "
+" knockon   1 Changes 1  2 History  3 Branches  4 Problems 1  5 Impact  6 Nest  7 Run                 shop  main   ready "
 " 1 error in 1 changed file                                                                       not checked with 5.9.3 "
 " orders.ts  src                                     1  TS2339  Property 'mail' does not exist on type 'User'.           "
 "     4  Property 'mail' does not exist on type 'User…    Did you mean 'email'?                                          "

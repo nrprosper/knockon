@@ -13,6 +13,10 @@ pub enum Topic {
     Problems,
     Confirm,
     Trust,
+    /// Whether the project's scripts and tests may run.
+    Allowed,
+    /// The tests of a file, to run one of them.
+    Tests,
     Impact,
     Nest,
     /// What the commit that is being written would break.

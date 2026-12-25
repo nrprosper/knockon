@@ -19,7 +19,7 @@ use crate::lookup::Lookup;
 use crate::questions::{Questions, Topic};
 use crate::screens::{
     BlamePage, Branches, Changes, CodePage, Finder, History, Impact, Nest, PlacesPage, PreviewPage,
-    Problems, SignaturePage,
+    Problems, Run, SignaturePage,
 };
 use crate::widgets::Input;
 use crate::work::{Action, Files, Finished, Loaded, Look};
@@ -39,6 +39,7 @@ pub enum Tab {
     Problems,
     Impact,
     Nest,
+    Run,
 }
 
 /// Something opened on top of a screen. Escape goes back to what was there before.
@@ -49,6 +50,8 @@ pub enum Page {
     Places(PlacesPage),
     Preview(Box<PreviewPage>),
     Signature(SignaturePage),
+    /// The Run screen, on top of what a test was started from.
+    Run,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -71,6 +74,11 @@ pub struct App {
     pub problems: Problems,
     pub impact: Impact,
     pub nest: Nest,
+    pub run: Run,
+    /// Whether this project's code may run, once that is known.
+    pub is_trusted: Option<bool>,
+    /// The place in a test file whose test should run.
+    pub wanted_test: Option<(PathBuf, u32)>,
     pub pages: Vec<Page>,
     pub finder: Option<Finder>,
     pub dialog: Option<Dialog>,
@@ -105,6 +113,9 @@ impl App {
             problems: Problems::default(),
             impact: Impact::default(),
             nest: Nest::default(),
+            run: Run::default(),
+            is_trusted: None,
+            wanted_test: None,
             pages: Vec::new(),
             finder: None,
             dialog: None,
@@ -145,6 +156,7 @@ impl App {
             AppEvent::Daemon(event) => self.hear(event),
             AppEvent::Loaded(loaded) => self.show(*loaded),
             AppEvent::Finished(finished) => self.finish(finished),
+            AppEvent::Program(id, event) => self.hear_program(id, event),
         };
         let effects = self.carry_out(effects);
         for effect in &effects {
@@ -183,6 +195,13 @@ impl App {
                     effects
                 }
                 Effect::Preview(title, query) => self.preview(title, query),
+                Effect::Run(programs) => self.run_programs(programs),
+                Effect::TrustAndRun(programs) => self.trust_and_run(programs),
+                Effect::Test { file, line } => self.test_file(file, line),
+                Effect::Quit => {
+                    self.should_quit = true;
+                    continue;
+                }
                 Effect::AskName(name, place) => {
                     self.ask_name(name, place);
                     continue;
@@ -212,14 +231,20 @@ impl App {
             Tab::Changes | Tab::Problems | Tab::Impact | Tab::Nest => {}
             Tab::History => looks.push(Look::Log { skip: 0 }),
             Tab::Branches => looks.push(Look::Branches),
+            Tab::Run => looks.push(Look::Packages),
         }
         let mut effects: Vec<_> = looks.into_iter().map(Effect::Look).collect();
         match self.pages.last_mut() {
             Some(Page::Code(page)) => effects.extend(page.refresh()),
             Some(Page::Places(page)) => effects.extend(page.refresh()),
+            Some(Page::Run) => effects.push(Effect::Look(Look::Packages)),
             Some(Page::Blame(_) | Page::Preview(_) | Page::Signature(_)) | None => {}
         }
         effects
+    }
+
+    pub fn time(&self) -> i64 {
+        (self.clock)()
     }
 
     pub fn is_showing_problems(&self) -> bool {
@@ -247,9 +272,16 @@ impl App {
 
     fn press(&mut self, key: &KeyEvent) -> Vec<Effect> {
         self.message = None;
+        if self.is_in_program() {
+            self.run.type_key(key);
+            return Vec::new();
+        }
         let is_control = key.modifiers.contains(KeyModifiers::CONTROL);
         if is_control && key.code == KeyCode::Char('c') {
-            self.should_quit = true;
+            match &self.dialog {
+                Some(Dialog::Quit(_)) => self.should_quit = true,
+                _ => self.quit(),
+            }
             return Vec::new();
         }
         if let Some(dialog) = &mut self.dialog {
@@ -281,7 +313,7 @@ impl App {
             _ if is_control => return self.press_on_screen(key),
             KeyCode::Char('f') => return self.open_finder(true),
             KeyCode::Char('s') => return self.open_finder(false),
-            KeyCode::Char('q') => self.should_quit = true,
+            KeyCode::Char('q') => self.quit(),
             KeyCode::Char('?') => self.dialog = Some(Dialog::Help(help::keys_of(self))),
             KeyCode::Char('r') => return self.refresh(),
             KeyCode::Char('U') => return self.preview("Undo".to_owned(), Query::Undo),
@@ -291,6 +323,7 @@ impl App {
             KeyCode::Char('4') => return self.open(Tab::Problems),
             KeyCode::Char('5') => return self.open(Tab::Impact),
             KeyCode::Char('6') => return self.open(Tab::Nest),
+            KeyCode::Char('7') => return self.open(Tab::Run),
             _ => return self.press_on_screen(key),
         }
         Vec::new()
@@ -314,6 +347,7 @@ impl App {
     pub fn is_typing(&self) -> bool {
         match self.pages.last() {
             Some(Page::Signature(page)) => page.is_typing(),
+            _ if self.is_showing_run() => self.run.is_filtering() || self.run.is_in_program(),
             Some(_) => false,
             None => self.tab == Tab::Nest && self.nest.is_typing(),
         }
@@ -322,6 +356,9 @@ impl App {
     fn paste(&mut self, text: &str) {
         if !self.is_typing() {
             return;
+        }
+        if self.is_showing_run() {
+            return self.run.paste(text);
         }
         match self.pages.last_mut() {
             Some(Page::Signature(page)) => page.paste(text),
@@ -337,6 +374,7 @@ impl App {
                 Page::Places(page) => page.press(key),
                 Page::Preview(page) => page.press(key),
                 Page::Signature(page) => page.press(key),
+                Page::Run => self.run.press(key, &self.root),
             };
             return effects.unwrap_or_else(|| {
                 self.pages.pop();
@@ -358,6 +396,7 @@ impl App {
             (Tab::Problems, _) => return self.problems.press(key),
             (Tab::Impact, _) => return self.impact.press(key),
             (Tab::Nest, _) => return self.nest.press(key),
+            (Tab::Run, _) => return self.run.press(key, &self.root).unwrap_or_default(),
         }
         Vec::new()
     }
@@ -395,7 +434,7 @@ impl App {
         match self.pages.last_mut() {
             Some(Page::Code(page)) => effects.extend(page.refresh()),
             Some(Page::Places(page)) => effects.extend(page.refresh()),
-            Some(Page::Blame(_) | Page::Preview(_) | Page::Signature(_)) => {}
+            Some(Page::Blame(_) | Page::Preview(_) | Page::Signature(_) | Page::Run) => {}
             None if self.tab == Tab::Problems => effects.extend(self.problems.open()),
             None => {}
         }
@@ -441,6 +480,9 @@ impl App {
                     self.wait_for_project();
                 }
                 let mut effects = send(self.questions.set_ready(is_ready));
+                if is_ready && self.is_trusted.is_none() && !self.is_daemon_old {
+                    effects.extend(send(self.questions.ask(Topic::Allowed, Query::Trust)));
+                }
                 if is_ready && self.head.is_some() {
                     effects.extend(self.impact.update());
                 }
@@ -546,6 +588,10 @@ impl App {
                 }
             }
             Loaded::Source(file, source) => return self.show_source(&file, source),
+            Loaded::Packages(packages) => {
+                self.run.update(packages.map_err(|error| error.to_string()));
+            }
+            Loaded::Tests(plan) => return self.show_test_plan(plan),
             Loaded::Log(_, Err(error)) | Loaded::BranchLog(_, Err(error)) => {
                 self.report("Can't read the history", &error);
             }
@@ -565,7 +611,7 @@ impl App {
         match self.pages.last_mut() {
             Some(Page::Code(page)) => return page.show_source(file, &mut source),
             Some(Page::Places(page)) => page.show_source(file, &mut source),
-            Some(Page::Blame(_) | Page::Preview(_) | Page::Signature(_)) => {}
+            Some(Page::Blame(_) | Page::Preview(_) | Page::Signature(_) | Page::Run) => {}
             None => self.problems.show_source(file, &mut source),
         }
         Vec::new()

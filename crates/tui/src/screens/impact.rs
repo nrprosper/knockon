@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use knockon_git::Kind;
 use knockon_protocol::{EditKind, ImpactPage, ImpactScope, Location, Query};
+use knockon_run::Test;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -222,6 +223,7 @@ impl Impact {
     pub fn press(&mut self, key: &KeyEvent) -> Vec<Effect> {
         match key.code {
             KeyCode::Char('a') => return self.switch_scope(),
+            KeyCode::Char('t') => return self.run_tests(),
             KeyCode::Tab | KeyCode::BackTab => {
                 self.focus = match self.focus {
                     Focus::List if !self.rows.is_empty() => Focus::Detail,
@@ -252,6 +254,28 @@ impl Impact {
         self.changes.step(step, self.length());
         self.details = List::default();
         self.arrange()
+    }
+
+    /// The selected test, or every test file that the selected change reaches.
+    fn run_tests(&self) -> Vec<Effect> {
+        let test = |index: usize, has_name: bool| {
+            let test = &self.found.tests[index];
+            Test {
+                file: test.location.file.clone(),
+                name: has_name.then(|| test.name.clone()),
+            }
+        };
+        let tests: Vec<_> = match (self.focus, self.rows.get(self.details.selected)) {
+            (Focus::Detail, Some(Row::Test(index))) => vec![test(*index, true)],
+            _ => {
+                let reached = self.found.tests_of(self.selected());
+                reached.map(|index| test(index, false)).collect()
+            }
+        };
+        if tests.is_empty() {
+            return Vec::new();
+        }
+        vec![Effect::Look(Look::Tests(tests))]
     }
 
     fn switch_scope(&mut self) -> Vec<Effect> {
@@ -287,6 +311,9 @@ impl Impact {
             ],
             Focus::Detail => vec![("enter", "open code"), ("tab", "changes"), ("e", "edit")],
         };
+        if !self.found.tests.is_empty() {
+            hints.push(("t", "run tests"));
+        }
         hints.push(("a", next));
         hints
     }

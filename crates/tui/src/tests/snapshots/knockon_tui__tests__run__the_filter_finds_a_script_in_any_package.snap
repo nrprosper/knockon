@@ -1,0 +1,16 @@
+---
+source: crates/tui/src/tests/run.rs
+expression: "user.screen(90, 12)"
+---
+" knockon   1  2  3  4  5  6  7 Run                                           main   ready "
+" /web dev                     Run a script with enter, or open a terminal with t          "
+" apps/web                                                                                 "
+"  dev  vite                                                                               "
+"                                                                                          "
+"                                                                                          "
+"                                                                                          "
+"                                                                                          "
+"                                                                                          "
+"                                                                                          "
+"                                                                                          "
+" enter keep   esc show all                                                                "

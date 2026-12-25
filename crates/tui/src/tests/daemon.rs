@@ -95,11 +95,18 @@ impl Daemon {
                     is_partial: false,
                 })
             }
-            Query::Outline { .. } => {
-                let names = [
-                    ("Users", SymbolKind::Class, 1, 0),
-                    ("find", SymbolKind::Method, 2, 1),
-                ];
+            Query::Outline { file } => {
+                let names = if file.ends_with("users.spec.ts") {
+                    [
+                        ("describe('Users')", SymbolKind::Function, 1, 0),
+                        ("it('finds one')", SymbolKind::Function, 2, 1),
+                    ]
+                } else {
+                    [
+                        ("Users", SymbolKind::Class, 1, 0),
+                        ("find", SymbolKind::Method, 2, 1),
+                    ]
+                };
                 let symbols = names.map(|(name, kind, line, depth)| OutlineSymbol {
                     name: name.to_owned(),
                     kind,

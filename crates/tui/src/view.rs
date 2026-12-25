@@ -32,12 +32,14 @@ pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
         (Some(Page::Places(page)), _) => page.draw(frame, body, &app.root, theme),
         (Some(Page::Preview(page)), _) => page.draw(frame, body, &app.root, theme),
         (Some(Page::Signature(page)), _) => page.draw(frame, body, theme),
+        (Some(Page::Run), _) => app.run.draw(frame, body, &app.root, theme),
         (_, Tab::Changes) => app.changes.draw(frame, body, theme),
         (_, Tab::History) => app.history.draw(frame, body, app.now, theme),
         (_, Tab::Branches) => app.branches.draw(frame, body, app.now, theme),
         (_, Tab::Problems) => app.problems.draw(frame, body, &app.root, is_loading, theme),
         (_, Tab::Impact) => app.impact.draw(frame, body, &app.root, is_loading, theme),
         (_, Tab::Nest) => app.nest.draw(frame, body, &app.root, is_loading, theme),
+        (_, Tab::Run) => app.run.draw(frame, body, &app.root, theme),
     }
     if let Some(finder) = &mut app.finder {
         finder.draw(frame, body, is_loading, theme);
@@ -69,6 +71,7 @@ fn tabs(app: &App, has_room: bool, theme: &Theme) -> Vec<Span<'static>> {
         ("4", "Problems", app.problems.count(), Tab::Problems),
         ("5", "Impact", app.impact.count(), Tab::Impact),
         ("6", "Nest", app.nest.count(), Tab::Nest),
+        ("7", "Run", app.run.count(), Tab::Run),
     ] {
         let is_open = app.tab == tab;
         let (key_style, style) = if is_open {
@@ -82,6 +85,7 @@ fn tabs(app: &App, has_room: bool, theme: &Theme) -> Vec<Span<'static>> {
         spans.push(Span::styled(if has_name { name } else { "" }, style));
         let count_style = match tab {
             Tab::Problems | Tab::Impact | Tab::Nest => style.patch(theme.bad),
+            Tab::Run => style.patch(theme.accent),
             Tab::Changes | Tab::History | Tab::Branches => style,
         };
         let count = match (count, has_name) {
@@ -179,6 +183,7 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
                 ("R", "rename"),
                 ("M", "move"),
                 ("P", "parameters"),
+                ("t", "test"),
                 ("o", "outline"),
             ];
         }
@@ -187,6 +192,7 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
         }
         Some(Page::Preview(page)) => return page.hints(),
         Some(Page::Signature(page)) => return page.hints(),
+        Some(Page::Run) => return app.run.hints(),
         None => {}
     }
     let space = app.changes.space_action().map(|action| ("space", action));
@@ -222,6 +228,7 @@ fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
         (Tab::Problems, ..) => app.problems.hints(),
         (Tab::Impact, ..) => app.impact.hints(),
         (Tab::Nest, ..) => app.nest.hints(),
+        (Tab::Run, ..) => app.run.hints(),
         (Tab::Branches, ..) => vec![("enter", "switch"), ("N", "new branch")],
     }
 }

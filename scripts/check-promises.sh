@@ -20,10 +20,11 @@ done
 fingerprint() { (cd "$work" && find project impact nest refactor -name .git -prune -o -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum); }
 
 before=$(fingerprint)
-for what in usages git code problems impact nest refactor; do
+for what in usages git run code problems impact nest refactor; do
   project=project
   if [[ -d $work/$what ]]; then project=$what; fi
-  strace --follow-forks --quiet=all --trace=socket,connect,execve --string-limit=400 --output="$work/trace-$what" \
+  # Programs in the background of a script ignore Ctrl+C, unless told otherwise.
+  env --default-signal=INT strace --follow-forks --quiet=all --trace=socket,connect,execve --string-limit=400 --output="$work/trace-$what" \
     "$bench" "$what" "$work/$project" > "$work/report-$what" &
 done
 # Tracing makes everything slow, so missed time limits don't matter here.
@@ -35,6 +36,8 @@ for what in usages code problems impact nest refactor; do
   grep --quiet "AF_UNIX" "$work/trace-$what" || { echo "The trace saw no sockets at all"; exit 1; }
 done
 grep --quiet 'execve(.*"git".*"status"' "$work/trace-git" || { echo "The interface never asked Git"; exit 1; }
+grep --quiet "Memory after the flood" "$work/report-run" || { echo "The terminals were never measured"; exit 1; }
+grep --quiet 'execve("/bin/sh", \["/bin/sh"\]' "$work/trace-run" || { echo "No shell ran in a terminal"; exit 1; }
 grep --quiet 'execve(.*"git".*"diff"' "$work/trace-impact" || { echo "The impact never asked Git for the edits"; exit 1; }
 grep --quiet --extended-regexp '^Routes: [1-9]' "$work/report-nest" || { echo "No routes were found"; exit 1; }
 grep --quiet --extended-regexp '^Files written: [1-9]' "$work/report-refactor" || { echo "No refactoring was written and undone"; exit 1; }

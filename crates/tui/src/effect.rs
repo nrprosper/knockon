@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use knockon_protocol::{ClientMessage, Location, Query};
+use knockon_run::{Program, Size};
 
 use crate::questions::Topic;
 use crate::work::{Action, Look};
@@ -16,6 +17,12 @@ pub enum Effect {
     },
     CommitInEditor(String),
     Send(ClientMessage),
+    /// Starts a program in a terminal of its own.
+    Start {
+        id: u64,
+        program: Box<Program>,
+        size: Size,
+    },
 
     // The app itself carries these out.
     Ask(Topic, Query),
@@ -36,4 +43,14 @@ pub enum Effect {
     OpenOutline(PathBuf),
     /// Asks the user whether this version of the project's own TypeScript may run.
     AskTrust(String),
+    /// Runs programs, if this project's code may run.
+    Run(Vec<Program>),
+    /// The same, after the user has just said so.
+    TrustAndRun(Vec<Program>),
+    /// Runs the test at a line, or all tests of a file.
+    Test {
+        file: PathBuf,
+        line: Option<u32>,
+    },
+    Quit,
 }

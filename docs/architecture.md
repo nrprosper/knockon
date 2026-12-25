@@ -12,7 +12,7 @@ The interface holds no code intelligence. It asks Git directly, so Git keeps wor
 
 ## Crates
 
-`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon. `refactor` plans edits with `engine` and `git`, and is the only crate that writes project files, and `tui` uses `git` directly. Only the `knockon` binary knows them all. A test enforces this.
+`protocol` ← `engine` ← `daemon`, and `protocol` ← `client` ← `tui`. `git` depends on none of them. `nest` reads an app with `engine` and `git`. `impact` joins all three for the daemon. `refactor` plans edits with `engine` and `git`, and is the only crate that writes project files. `run` depends on none of them. `tui` uses `git` and `run` directly. Only the `knockon` binary knows them all. A test enforces this.
 
 ## Protocol
 
@@ -88,11 +88,26 @@ What knockon adds to the engine:
 
 **Not possible yet:** moving one symbol to another file, moving a folder with its own `package.json` or `tsconfig.json`, and changing overloaded functions. A call that spreads its arguments may only get a note. Edits to `paths` in some `tsconfig.json` files are left to you, with a note.
 
+## Running programs
+
+The `run` crate finds what a project can run, and runs it. The interface uses it directly, and the daemon isn't involved.
+
+- **A terminal each.** A program gets its own pseudo-terminal and session. knockon starts itself with a hidden option for this: that process takes over the terminal, then becomes the program.
+- **Never in the way.** Each program has threads for reading, writing and waiting. Output is announced once until someone looks at it, and the interface goes first when both want the screen.
+- **Stopping** reaches every process of the session, also those in the background. Whatever ignores it for 2 seconds is killed. Quitting stops everything.
+- **Screens** are kept by the `vt100` library, with the last 5,000 rows. The 16 basic colours come from knockon's theme, and text that would be unreadable on its background is shown in black or white.
+- **Scripts** run through the package manager that the project uses.
+- **Tests** run the project's own test script without a package manager. Its file patterns, watch mode and coverage are left out, and the wanted files are added.
+- **One test** runs by its name. If the name is only known while the test runs, as with `it.each`, the whole file runs.
+- **Places** such as `src/users.ts:12:5` are found in the output when the user asks for the next one. Only files of the project count.
+
+**Not possible yet:** a program that detaches itself on purpose isn't followed, hooks such as `pretest` don't run before a single test, and the mouse isn't passed on.
+
 ## The project's own TypeScript
 
 Errors come from TypeScript 7 first. The version in the project's `node_modules` can then confirm them.
 
-- It runs only after the user allowed it for this project. The answer is kept in `$XDG_STATE_HOME/knockon/trust`, and the daemon refuses without it.
+- It runs only after the user allowed it for this project. The same answer counts for scripts and tests. It is kept in `$XDG_STATE_HOME/knockon/trust`, and the daemon refuses without it.
 - It checks the project of each changed file, and writes nothing.
 - Errors are matched by file and line. The two versions number and word some of them differently.
 

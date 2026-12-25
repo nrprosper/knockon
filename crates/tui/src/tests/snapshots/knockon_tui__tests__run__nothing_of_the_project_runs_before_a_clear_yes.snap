@@ -1,0 +1,22 @@
+---
+source: crates/tui/src/tests/run.rs
+expression: "user.screen(110, 18)"
+---
+" knockon   1 Changes  2 History  3 Branches  4 Problems  5 Impact  6 Nest  7 Run           shop  main   ready "
+" Scripts                            Run a script with enter, or open a terminal with t                        "
+"  dev  nest start --wat▎                                                                                      "
+"  build  nest build    ▎  Run code of this project?                                                           "
+"  test  jest           ▎                                                                                      "
+"                       ▎  pnpm run dev                                                                        "
+" apps/web              ▎                                                                                      "
+"  dev  vite            ▎  Scripts and tests can do everything that you can, so only                           "
+"  lint  eslint .       ▎  say yes to a project you trust.                                                     "
+"                       ▎                                                                                      "
+"                       ▎  You are asked once per project. A yes also lets its own                             "
+"                       ▎  TypeScript confirm errors.                                                          "
+"                       ▎                                                                                      "
+"                       ▎  y yes, run it   n no                                                                "
+"                       ▎                                                                                      "
+"                                                                                                              "
+"                                                                                                              "
+" enter run   t terminal   / filter                                                   f find   ? keys   q quit "
