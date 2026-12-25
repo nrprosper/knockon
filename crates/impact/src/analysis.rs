@@ -1,8 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
-use std::thread::{self, ScopedJoinHandle};
 
-use knockon_engine::{Cancel, CodeEngine, EngineError, Version};
+use knockon_engine::{Cancel, CodeEngine, Version};
 use knockon_git::{Edits, Repository, Scope};
 use knockon_protocol::{
     AffectedRoute, AffectedTest, EditKind, ImpactPage, ImpactScope, Location, LostRoute,
@@ -52,12 +51,7 @@ pub fn analyse(
         now: now.as_ref(),
         cancel,
     };
-    // Reading the app takes a while, so it happens beside everything else.
-    thread::scope(|scope| {
-        let paths = nest::paths_of(root, &edits);
-        let nest = scope.spawn(move || Nests::read(&compared, &paths));
-        follow(&compared, &edits, nest, respond)
-    })
+    follow(&compared, &edits, respond)
 }
 
 /// Two versions of a project.
@@ -73,7 +67,6 @@ pub struct Compared<'a> {
 fn follow(
     compared: &Compared<'_>,
     edits: &Edits,
-    nest: ScopedJoinHandle<'_, Result<Nests, ImpactError>>,
     respond: &dyn Fn(ImpactPage),
 ) -> Result<(), ImpactError> {
     let Compared {
@@ -145,7 +138,8 @@ fn follow(
     waiting.extend(run.reached(&walks));
     run.check(waiting)?;
 
-    let nest = nest.join().unwrap_or(Err(EngineError::Stopped.into()))?;
+    // Both need the engine, and errors matter most, so the app is read after them.
+    let nest = Nests::read(compared, &nest::paths_of(root, edits))?;
     let missing = nest.missing().into_iter().map(|missing| MissingProvider {
         location: run.on_disk(missing.location),
         ..missing
