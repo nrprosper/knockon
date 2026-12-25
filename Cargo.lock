@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "knockon"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "knockon-client",
  "knockon-daemon",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-bench"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "knockon-client",
  "knockon-protocol",
@@ -612,14 +612,14 @@ dependencies = [
 
 [[package]]
 name = "knockon-client"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "knockon-protocol",
 ]
 
 [[package]]
 name = "knockon-daemon"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "knockon-client",
  "knockon-engine",
@@ -630,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-engine"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "knockon-protocol",
  "serde_json",
@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-protocol"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-tui"
-version = "1.0.0"
+version = "0.0.0"
 dependencies = [
  "insta",
  "knockon-client",
