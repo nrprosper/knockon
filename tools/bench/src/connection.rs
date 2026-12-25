@@ -80,6 +80,8 @@ pub struct Answer {
     /// The time until the first part arrived, and until everything did.
     pub first: Duration,
     pub complete: Duration,
+    /// When the last type error arrived, if there was one.
+    pub last_error: Option<Duration>,
     pub responses: Vec<Response>,
 }
 
@@ -144,7 +146,7 @@ impl Connection {
     pub fn ask(&mut self, query: Query) -> io::Result<Answer> {
         let asked = Instant::now();
         let id = self.start(query);
-        let (mut first, mut responses) = (None, Vec::new());
+        let (mut first, mut last_error, mut responses) = (None, None, Vec::new());
         loop {
             let ServerMessage::Response {
                 id: answered,
@@ -157,6 +159,9 @@ impl Connection {
                 continue;
             }
             let first = *first.get_or_insert_with(|| asked.elapsed());
+            if matches!(&response, Response::Impact(page) if !page.problems.is_empty()) {
+                last_error = Some(asked.elapsed());
+            }
             let is_last = match &response {
                 Response::Failed(failure) => {
                     return Err(io::Error::other(failure.message.clone()));
@@ -173,6 +178,7 @@ impl Connection {
                 return Ok(Answer {
                     first,
                     complete,
+                    last_error,
                     responses,
                 });
             }

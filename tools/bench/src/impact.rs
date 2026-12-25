@@ -56,14 +56,19 @@ fn measure_group(
     if edits.is_empty() {
         return Ok(());
     }
-    let (mut first, mut complete, mut found) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut first, mut complete) = (Vec::new(), Vec::new());
+    let (mut errors, mut found) = (Vec::new(), Vec::new());
     for (symbol, text) in edits {
         let answer = ask_about(symbol, text, connection)?;
         found.push(format!("{} {}", symbol.name, describe(&answer)));
         first.push(answer.first);
         complete.push(answer.complete);
+        errors.extend(answer.last_error);
     }
     report.time(&format!("Changed symbols, {name}"), &first, None);
+    if !errors.is_empty() {
+        report.time(&format!("Last error, {name}"), &errors, None);
+    }
     report.time(&format!("Impact, {name}"), &complete, None);
     report.fact(&format!("Found, {name}"), found.join("; "));
     Ok(())
