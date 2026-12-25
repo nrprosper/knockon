@@ -62,7 +62,11 @@ impl Project {
 impl Programs {
     fn find() -> io::Result<Self> {
         let needed = |variable: &str, name: &str| {
-            let missing = || io::Error::other(format!("can't find the program {name}"));
+            let missing = || {
+                io::Error::other(format!(
+                    "can't find the program {name}, see https://github.com/nrprosper/knockon/blob/main/docs/install-desktop.md"
+                ))
+            };
             find(variable, name).ok_or_else(missing)
         };
         Ok(Self {

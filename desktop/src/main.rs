@@ -13,12 +13,17 @@ knockon-desktop runs a coding agent on a copy of your project,
 and shows what its work breaks before you take it over.
 
 Usage:
-  knockon-desktop [FOLDER]";
+  knockon-desktop [FOLDER]    open the project that contains FOLDER
+  knockon-desktop --version   show the version";
 
 fn main() -> ExitCode {
     let folder = env::args_os().nth(1);
     if folder.as_ref().is_some_and(|word| word == "--help") {
         println!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    if folder.as_ref().is_some_and(|word| word == "--version") {
+        println!("knockon-desktop {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     match open(folder.map(PathBuf::from)) {

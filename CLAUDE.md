@@ -55,7 +55,10 @@ target/release/knockon-bench problems <git root>      # checks everything, slow 
 scripts/check-promises.sh                     # no network, no changed files
 pnpm --dir tools/engine-compare fixture       # both engines against the labels
 
-(cd desktop && cargo clippy --all-targets -- -D warnings && cargo test)   # the desktop app, after `cargo build`
+(cd desktop && cargo clippy --all-targets -- -D warnings && cargo test && cargo deny check)   # the desktop app, after `cargo build`
+
+scripts/package.sh terminal                   # or desktop. Packs release builds into target/packages
+scripts/check-package.sh target/packages/knockon-linux-x64.tar.gz   # uses the archive like a new user
 ```
 
 ## Hard rules
