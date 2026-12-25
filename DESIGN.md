@@ -48,5 +48,6 @@ One phase at a time. Each ends with tests, benchmarks and a review.
 | 5. Refactoring | Rename, move, change signature |
 | 6. Run | Scripts, tests, terminal panes |
 | 7. Agents | CLI and MCP server |
+| 8. Side by side | Several agents in the desktop app, each in a copy, sharing one engine |
 
 How the parts fit together: [docs/architecture.md](docs/architecture.md). Why they are that way: [docs/decisions.md](docs/decisions.md).

@@ -1,6 +1,6 @@
 # Install the desktop app
 
-You need Linux on x86-64, Git, Node.js 22 or newer, and [Claude Code](https://code.claude.com/docs), signed in. The download also holds the [terminal version](install-terminal.md).
+You need Linux on x86-64, Git 2.40 or newer, Node.js 22 or newer, and [Claude Code](https://code.claude.com/docs), signed in. The download also holds the [terminal version](install-terminal.md).
 
 ## 1. Install what it needs from your system
 

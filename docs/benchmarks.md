@@ -96,7 +96,7 @@ Letters are typed into a shell inside knockon, and timed until the shell's answe
 | Agent, outline of a file | 5.7 ms | 10.4 ms | 11.6 ms | - | - |
 
 - **The first question** starts the daemon, which takes about 12 s on this project. Agents get progress meanwhile.
-- **Worst cases** come close to the limit. In an earlier run, one call of 80 took 299 ms.
+- **Worst cases** come close to the limit. In two other runs, one call of 80 took 299 and 338 ms.
 - **Memory** of the agent's server is 6 MB. The daemon is shared with the interface.
 
 ## Search and type errors on a large monorepo
@@ -129,16 +129,17 @@ The same repository. The benchmark edits one symbol at a time, asks what that br
 
 | Edit | Changed symbols on screen | Last error, p50 | Everything, p50 | Everything, worst |
 |---|---|---|---|---|
-| Inside a function | 0.16 s | none | 2.5 s | 2.9 s |
-| New parameter or member, rare symbols | 0.16 s | 0.7 s | 3.3 s | 3.7 s |
-| New parameter or member, common symbols | 0.16 s | 1.9 s | 2.3 s | 21.1 s |
-| New parameter or member, very common names | 0.15 s | 0.3 s | 2.4 s | 3.1 s |
+| Inside a function | 0.15 s | none | 2.4 s | 3.2 s |
+| New parameter or member, rare symbols | 0.15 s | 0.5 s | 3.1 s | 3.2 s |
+| New parameter or member, common symbols | 0.16 s | 1.6 s | 2.3 s | 12.6 s |
+| New parameter or member, very common names | 0.16 s | 0.3 s | 2.3 s | 3.0 s |
 
-- **NestJS made this slower.** Before it, everything took 0.7 to 1.5 s at p50 and 19.5 s at worst. The app is now read as well, to find routes and missing providers. Direct errors still come first, so they show as early as before.
+- **Measured in power-saver mode**, after the walk over callers began to ask several questions at once. Before that, the slowest case took 20.5 s in the same mode.
+- **NestJS made this slower.** Before it, everything took 0.7 to 1.5 s at p50. The app is now read as well, to find routes and missing providers. Direct errors still come first.
 - **The first one after indexing** takes about two seconds longer, because the engine is still warming up.
-- **The slowest case** is a component used in 64 places. Its 64 errors were all on screen after 3.1 s. The rest of the time goes into following callers of callers to the tests.
-- **Usages stay fast** while a wide edit is followed: p95 111 ms and worst 119 ms over 40 questions, with a limit of 200 ms.
-- **Memory** settles at 4.4 GB, against about 3 GB without impact.
+- **The slowest case** is a component used in 64 places. Its 64 errors were all on screen after 1.9 s. The rest of the time goes into following callers of callers to the tests.
+- **Usages stay fast** while a wide edit is followed: p95 87 ms and worst 144 ms over 40 questions, with a limit of 200 ms.
+- **Memory** settles at 4.6 GB, against about 3 GB without impact.
 
 Three edits were also compared with a check of the whole repository before and after:
 
@@ -149,6 +150,21 @@ Three edits were also compared with a check of the whole repository before and a
 | A member of a widely used base class renamed | 945 | 922 | 0 |
 
 The last one is the widest edit that was tried, with 1,070 usages. Its first errors appear after 5 s, and the whole answer takes 34 s. It reaches the limit of 600 questions, so 23 errors are missed, and the answer is marked as partial.
+
+### Agents in copies
+
+`knockon-bench copies` makes three copies of `novu`, makes the same edits in them as above, and asks the project's engine. What it finds is the same as in the project itself.
+
+| Edit in a copy | Last error, p50 | Everything, p50 | Everything, worst |
+|---|---|---|---|
+| Inside a function | none | 4.4 s | 6.0 s |
+| New parameter or member, rare symbols | 2.1 s | 4.0 s | 4.8 s |
+| New parameter or member, common symbols | 1.6 s | 2.4 s | 17.1 s |
+| New parameter or member, very common names | 0.5 s | 2.2 s | 3.2 s |
+
+- **Making a copy** takes 2.0 s.
+- **Memory** settles at 4.8 GB for the project and three copies, and peaks at the same. With an engine for each copy it was 3 to 4.8 GB more for every agent.
+- **Slower than in the project** for the first edits, by one to two seconds. An earlier run was closer, with 3.1 s inside a function and 4.3 GB.
 
 ## Reading a NestJS app
 
@@ -244,6 +260,11 @@ Each was broken on purpose:
 | Commit hook that only sees the usual index | A test with a real hook fails |
 | New daemon that gives up while the old one stops | A daemon test fails |
 | Git allowed to guess an address | A test of the `git` crate fails |
+| Edit made in the same second as staging | A test of the `git` crate fails. It was rewritten because the first try went unnoticed |
+| A copy answered as if it were the project | An app test fails |
+| Other tasks not told about an accepted one | An app test fails |
+| Text typed for another task lost | An app test fails |
+| Messages sent to an agent that is gone | An app test fails |
 | Engine that opens a network socket | `check-promises.sh` fails |
 | Engine that edits a project file | `check-promises.sh` fails |
 | Version that indexed only part of a monorepo | Fails: "had 1 usages, then 5" |
@@ -259,6 +280,7 @@ target/release/knockon-bench usages <git root>
 target/release/knockon-bench agents <git root>
 target/release/knockon-bench code <git root>
 target/release/knockon-bench impact <git root>     # only on a project without changes
+target/release/knockon-bench copies <git root>     # the same, and it makes three copies
 target/release/knockon-bench nest <git root>       # the same
 target/release/knockon-bench refactor <git root>   # the same
 target/release/knockon-bench problems <git root>
@@ -318,6 +340,23 @@ The first frame was slower than in the trial, so both versions were run in turns
 | With the new look | 266 / 322 ms | 250 / 313 ms |
 
 The look doesn't slow the start. On the sample app an edit is shown 426 to 437 ms after the task and checked after 767 to 789 ms, 3 runs. The window uses 78 MB.
+
+### With several agents
+
+| Measure | p50 | p95 | Worst | Limit | Result |
+|---|---|---|---|---|---|
+| First frame, 20 starts | 267 ms | 301 ms | 341 ms | 50 ms | miss |
+| First frame, program not in the file cache, 5 starts | 414 ms | 442 ms | 442 ms | 50 ms | miss |
+
+The window uses 76 MB. Typing was not measured again, because nothing about it changed.
+
+| From the task to | Sample app, 3 runs | `novu`, the two files from the trial, 2 runs each |
+|---|---|---|
+| The copy is made | 154 to 174 ms | 2.6 to 2.8 s |
+| The first edit is shown | 362 to 374 ms | 3.5 to 4.3 s, before 8.3 to 8.7 s |
+| The edit is checked | 419 to 455 ms | 8.1 to 12.9 s, before 25.3 to 26.2 s |
+
+The window was open for two seconds before each task, so on `novu` the project was still being read for the first time. Later tasks don't wait for that.
 
 ### Network
 

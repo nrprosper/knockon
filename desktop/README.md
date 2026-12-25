@@ -6,11 +6,21 @@ You give Claude a task, it works in a copy of your project, and you see what its
 
 To install or build it, see [the guide](../docs/install-desktop.md).
 
+## Several tasks
+
+`+` or `Ctrl+N` starts another task while the first one works. Each has its own Claude and its own copy, and the list above the conversation says how it is doing: working, asking you, or what it breaks.
+
+![Two tasks: one breaks four things, the other breaks nothing](../docs/images/desktop-tasks.png)
+
+Copies hear of each other through your project. When you accept one task, the others get its change as soon as they are done, and are checked again. Your own edits reach a copy with your next message, and before you accept. If your project changed the same lines, nothing is written, and "Let Claude merge" gives Claude both versions.
+
 ## Keys
 
 | Key | |
 |---|---|
 | Enter | Send the task |
+| Ctrl+N | New task |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next and previous task |
 | Esc | Stop the agent |
 | Shift+Tab | Next mode |
 | Alt+1, Alt+2 | Open or close the panels "Claude" and "What breaks" |
