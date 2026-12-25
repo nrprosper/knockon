@@ -33,6 +33,7 @@ impl Package {
             words: words.map(Into::into).to_vec(),
             folder: root.join(&self.folder),
             search: Vec::new(),
+            is_shell: false,
         }
     }
 }

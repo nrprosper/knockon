@@ -2,9 +2,15 @@
 
 mod command;
 mod packages;
+mod places;
 mod shell;
+mod terminal;
 mod tests;
 
 pub use command::Program;
 pub use packages::{Package, Script, read_packages};
+pub use places::{Place, Printed, find_places};
+pub use terminal::{
+    Cell, Color, Exit, Screen, Scroll, Size, Terminal, TerminalEvent, become_leader,
+};
 pub use tests::{Plan, Test, plan_tests};

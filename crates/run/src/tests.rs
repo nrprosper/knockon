@@ -117,6 +117,7 @@ impl Runner {
             words: words.into_iter().chain(arguments).collect(),
             folder: self.folder.clone(),
             search: self.search.clone(),
+            is_shell: false,
         }
     }
 }
@@ -141,11 +142,9 @@ fn title(files: &[&Path], tests: &[&Test]) -> String {
 
 /// A pattern that fits one test, or nothing when its name is only known while it runs.
 fn pattern(name: &str) -> Option<String> {
+    let calls = ["describe(", "describe.", "it(", "it.", "test(", "test."];
     let is_made_later = |part: &str| {
-        let is_call = part.ends_with(')')
-            && ["describe", "it", "test"]
-                .iter()
-                .any(|call| part.starts_with(call));
+        let is_call = calls.iter().any(|call| part.starts_with(call));
         is_call || part.contains(['$', '%', '\\', '`']) || part.contains("...")
     };
     let parts: Vec<_> = name.split(" › ").collect();

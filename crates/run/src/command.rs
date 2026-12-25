@@ -14,6 +14,8 @@ pub struct Program {
     pub folder: PathBuf,
     /// Where to look for programs before the usual places.
     pub search: Vec<PathBuf>,
+    /// The user's own shell, and no code of the project.
+    pub is_shell: bool,
 }
 
 impl Program {
@@ -29,6 +31,7 @@ impl Program {
             words: vec![shell],
             folder: folder.to_owned(),
             search: Vec::new(),
+            is_shell: true,
         }
     }
 
