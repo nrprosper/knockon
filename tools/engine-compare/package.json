@@ -1,0 +1,16 @@
+{
+  "name": "engine-compare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fixture": "node src/fixture.ts",
+    "repo": "node src/repo.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "typescript-6": "npm:typescript@6.0.3",
+    "typescript-7": "npm:typescript@7.1.2"
+  }
+}

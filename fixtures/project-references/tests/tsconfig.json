@@ -1,0 +1,5 @@
+{
+  "compilerOptions": { "composite": true, "strict": true, "module": "ESNext", "moduleResolution": "bundler", "types": [], "outDir": "../dist/tests" },
+  "include": ["."],
+  "references": [{ "path": "../tsconfig.app.json" }]
+}

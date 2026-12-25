@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "composite": true, "strict": true, "module": "ESNext", "moduleResolution": "bundler", "types": [], "outDir": "dist", "rootDir": "src" },
+  "include": ["src"]
+}

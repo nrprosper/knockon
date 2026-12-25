@@ -1,0 +1,79 @@
+name: Benchmarks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LARGE_REPO: https://github.com/novuhq/novu
+  LARGE_REPO_COMMIT: e23950204388dda93cce071a9160dc2f2b5c86c7
+
+jobs:
+  targets:
+    name: Performance targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.23.0
+      - run: scripts/fetch-engine.sh
+      - run: pnpm --dir fixtures/nest-sample install --ignore-workspace --frozen-lockfile --ignore-scripts
+      - run: scripts/prepare-fixture.sh
+      - run: cargo build --workspace --release --locked
+
+      # Shared runners vary, so the base branch is measured on the same machine.
+      - name: Build the base branch
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add ../base "origin/$GITHUB_BASE_REF"
+          if [[ -f ../base/tools/bench/Cargo.toml ]]; then
+            cargo build --manifest-path ../base/Cargo.toml --workspace --release --locked
+            cp -r target/engine ../base/target/engine
+          fi
+
+      - name: Get the large repo
+        run: |
+          mkdir -p target/bench-repos/novu && cd target/bench-repos/novu
+          git init --quiet
+          git fetch --quiet --depth 1 "$LARGE_REPO" "$LARGE_REPO_COMMIT"
+          git checkout --quiet FETCH_HEAD
+          pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Measure
+        run: |
+          mkdir -p results
+          status=0
+          for source in base head; do
+            tools=target/release
+            if [[ $source == base ]]; then tools=../base/target/release; fi
+            if [[ ! -x $tools/knockon-bench ]]; then continue; fi
+            for run in "ui target/nest-sample" "usages target/bench-repos/novu"; do
+              read -r what project <<< "$run"
+              echo "### $what, $source" >> "$GITHUB_STEP_SUMMARY"
+              if "$tools/knockon-bench" "$what" "$project" --json "results/$what-$source.json" >> "$GITHUB_STEP_SUMMARY"; then
+                continue
+              elif [[ $source == head ]]; then
+                status=1
+              fi
+            done
+          done
+          exit $status
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: benchmarks
+          path: results

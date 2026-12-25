@@ -1,0 +1,15 @@
+---
+source: crates/tui/src/view.rs
+assertion_line: 138
+expression: "screen(&app([]), 60, 10)"
+---
+" knockon nest-sample                             connecting "
+"┌──────────────────────────────────────────────────────────┐"
+"│                                                          │"
+"│                                                          │"
+"│             Changed files will appear here.              │"
+"│                                                          │"
+"│                                                          │"
+"│                                                          │"
+"└──────────────────────────────────────────────────────────┘"
+" ? help q quit                                              "

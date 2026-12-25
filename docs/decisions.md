@@ -1,0 +1,78 @@
+# Decisions
+
+Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
+
+## 2026-12-25: Use the native TypeScript 7 engine
+
+**Decision.** The daemon runs TypeScript 7.1.2, the native version written in Go. It sits behind the `CodeEngine` trait, so it can be replaced.
+
+**The rule, fixed before measuring.** Wrong or missing usages rule an engine out. Next come the 200 ms target, then what Phase 3 needs, then memory.
+
+**Correctness.** Both engines give every hand-labelled answer on the fixture. On `novuhq/novu` (`apps/api`, 3,021 files) they agree on all 15 symbols and all 6,516 problems. Most of those problems are missing modules, because the repo's own packages were not built.
+
+| `novu`, `apps/api` | Native 7.1.2 | Node 6.0.3 |
+|---|---|---|
+| First answer, cold | 8.5 s | 15.7 s |
+| All problems | 11.9 s | 33.2 s |
+| Usages p95, rare / common / very common | 91 / 99 / 151 ms | 132 / 156 / 246 ms |
+| Usages after an edit | 159 ms | 751 ms |
+| Check a second version of the code | 11.4 s, +5 MB | 59.9 s, +1,146 MB |
+| Memory, settled / peak | 2,948 / 3,392 MB | 2,331 / 3,914 MB |
+
+Native is faster everywhere and can hold two versions of the code cheaply, which Phase 3 is built on. Node settles at about 600 MB less.
+
+**What native lacks.** It has rename and import updates for moved files, but its `codeAction` request returned no refactorings in a real test. Phase 5 needs its own work or the Node service as a helper. Neither engine offers "change signature".
+
+**Would change it:** wrong answers on a real project, or a breaking change to the API session, which is new.
+
+## 2026-12-25: Give the engine a corrected `tsconfig.json` in memory
+
+**Problem.** TypeScript 7 rejects `baseUrl`. The engine still starts, but silently misses usages, which is the worst possible failure for this tool.
+
+**Decision.** The daemon opens `tsconfig.json` in the engine with `baseUrl` turned into absolute `paths`. Projects on TypeScript 5 also get back the old defaults they rely on. The file on disk is never touched.
+
+**Evidence.** Without this, 12 fixture checks fail. With it, none do.
+
+## 2026-12-25: Load each file once, with its nearest config
+
+**Problem.** Monorepos often have a root `tsconfig.json` that names no files, so TypeScript gives it every file in the repo. The engine then holds each package twice, and walks the giant copy on every query.
+
+**Decision.** In memory, such a config keeps only the files that no project below it owns. Editors assign files the same way. The daemon also follows `references`, because many projects keep their code in `tsconfig.app.json`.
+
+**Evidence.** On `novu`, 200 random symbols lost no usages and gained 2 real ones.
+
+| `novu`, whole repo | Before | After |
+|---|---|---|
+| Usages p95, 200 random symbols | 276 ms | 73 ms |
+| Cold index | 18.2 s | 11.6 s |
+| Memory, settled | 5.1 GB | 3.2 GB |
+
+**Known limit.** A `tsconfig.json` added while the daemon runs is only fully indexed after a restart.
+
+## 2026-12-25: Block the engine from installing packages
+
+**Problem.** By default the engine runs `npm install` at startup to fetch type packages. That breaks the promise of no network calls.
+
+**Decision.** Two independent blocks: `disableAutomaticTypeAcquisition` in the engine's user preferences, and an empty `PATH` so that `npm` can't be found.
+
+**Evidence.** A fake `npm` was called once with the defaults, and never with either block. `scripts/check-promises.sh` repeats a traced run in CI.
+
+## 2026-12-25: Threads instead of an async runtime
+
+**Decision.** The daemon uses plain threads and channels. The plan allowed `tokio`, but one project has a handful of clients, so it would add a large dependency for no gain.
+
+**Would change it:** many clients per daemon.
+
+## 2026-12-25: Impact must check only what a change can reach
+
+**Finding.** Checking a complete second version of a large project takes 11 to 15 seconds, on top of the normal index.
+
+**Decision.** Phase 3 starts from the changed symbols and checks only the files that depend on them. Full checks run in the background.
+
+## 2026-12-25: Product choices
+
+- **Type errors:** the engine's result comes first, then the project's own TypeScript confirms it (Phase 2).
+- **Impact baseline:** all uncommitted changes against `HEAD`, with keys for staged only and the whole branch (Phase 3).
+- **Editors:** terminal editors take over the screen, and GUI editors open beside it.
+- **Project:** the Git worktree root, with one daemon each.
+- **Licence:** MIT or Apache-2.0.

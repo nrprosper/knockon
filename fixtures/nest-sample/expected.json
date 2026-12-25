@@ -1,0 +1,136 @@
+{
+  "usages": [
+    {
+      "symbol": "UsersService.findOne",
+      "declaration": "src/modules/users/services/users.ts:15",
+      "usages": [
+        "src/modules/orders/services/orders.ts:19",
+        "src/modules/users/controllers/users.ts:15",
+        "src/modules/users/services/users.ts:22",
+        "test/users.spec.ts:8",
+        "test/users.spec.ts:9"
+      ]
+    },
+    {
+      "symbol": "formatMoney",
+      "declaration": "src/common/money.ts:1",
+      "usages": [
+        "src/common/index.ts:1",
+        "src/modules/orders/services/cardGateway.ts:2",
+        "src/modules/orders/services/cardGateway.ts:8",
+        "src/modules/orders/services/orders.ts:2",
+        "src/modules/orders/services/orders.ts:18",
+        "test/money.spec.ts:5"
+      ]
+    },
+    {
+      "symbol": "PaymentGateway",
+      "declaration": "src/modules/orders/interfaces/paymentGateway.ts:6",
+      "usages": [
+        "src/modules/orders/services/cardGateway.ts:3",
+        "src/modules/orders/services/cardGateway.ts:6",
+        "src/modules/orders/services/orders.ts:5",
+        "src/modules/orders/services/orders.ts:13",
+        "test/orders.spec.ts:1",
+        "test/orders.spec.ts:5"
+      ]
+    },
+    {
+      "symbol": "PaymentGateway.charge",
+      "declaration": "src/modules/orders/interfaces/paymentGateway.ts:7",
+      "usages": [
+        "src/modules/orders/services/cardGateway.ts:7",
+        "src/modules/orders/services/orders.ts:19",
+        "test/orders.spec.ts:6"
+      ],
+      "implementations": ["src/modules/orders/services/cardGateway.ts:7", "test/orders.spec.ts:6"]
+    },
+    {
+      "symbol": "PAYMENT_GATEWAY",
+      "declaration": "src/modules/orders/constants/tokens.ts:1",
+      "usages": [
+        "src/modules/orders/ordersModule.ts:3",
+        "src/modules/orders/ordersModule.ts:13",
+        "src/modules/orders/services/orders.ts:4",
+        "src/modules/orders/services/orders.ts:13"
+      ]
+    },
+    {
+      "symbol": "Roles",
+      "declaration": "src/modules/auth/decorators/roles.ts:4",
+      "usages": [
+        "src/modules/orders/controllers/orders.ts:2",
+        "src/modules/orders/controllers/orders.ts:18",
+        "src/modules/users/controllers/users.ts:2",
+        "src/modules/users/controllers/users.ts:19"
+      ]
+    },
+    {
+      "symbol": "CreateUserDto",
+      "declaration": "src/modules/users/dto/createUser.ts:1",
+      "usages": [
+        "src/modules/users/controllers/users.ts:4",
+        "src/modules/users/controllers/users.ts:20",
+        "src/modules/users/index.ts:1",
+        "src/modules/users/services/users.ts:2",
+        "src/modules/users/services/users.ts:9"
+      ]
+    },
+    {
+      "symbol": "User.email",
+      "declaration": "src/modules/users/entities/user.ts:3",
+      "usages": [
+        "src/modules/orders/services/orders.ts:19",
+        "src/modules/users/services/users.ts:22",
+        "test/users.spec.ts:8"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "name": "findOne may return undefined",
+      "file": "src/modules/users/services/users.ts",
+      "replace": "findOne(id: number): User {",
+      "with": "findOne(id: number): User | undefined {",
+      "breaks": [
+        "src/modules/orders/services/orders.ts:19 TS2532",
+        "src/modules/users/controllers/users.ts:15 TS2322",
+        "src/modules/users/services/users.ts:22 TS2532",
+        "test/users.spec.ts:8 TS2532",
+        "test/users.spec.ts:9 TS2532"
+      ]
+    },
+    {
+      "name": "charge needs a currency",
+      "file": "src/modules/orders/interfaces/paymentGateway.ts",
+      "replace": "amount: number): Receipt;",
+      "with": "amount: number, currency: string): Receipt;",
+      "breaks": ["src/modules/orders/services/orders.ts:19 TS2554"]
+    },
+    {
+      "name": "User.email becomes address",
+      "file": "src/modules/users/entities/user.ts",
+      "replace": "email: string;",
+      "with": "address: string;",
+      "breaks": [
+        "src/modules/orders/services/orders.ts:19 TS2339",
+        "src/modules/users/services/users.ts:11 TS2345",
+        "src/modules/users/services/users.ts:12 TS2741",
+        "src/modules/users/services/users.ts:22 TS2339",
+        "test/users.spec.ts:8 TS2339"
+      ]
+    }
+  ],
+  "routes": [
+    { "method": "GET", "path": "/users/:id", "handler": "UsersController.findOne", "guards": ["RolesGuard"] },
+    { "method": "POST", "path": "/users", "handler": "UsersController.create", "guards": ["RolesGuard"] },
+    { "method": "GET", "path": "/orders/:userId", "handler": "OrdersController.findOne", "guards": [] },
+    { "method": "POST", "path": "/orders", "handler": "OrdersController.place", "guards": ["RolesGuard"] }
+  ],
+  "providers": [
+    { "module": "UsersModule", "token": "UsersService", "implementation": "UsersService", "exported": true },
+    { "module": "OrdersModule", "token": "OrdersService", "implementation": "OrdersService", "exported": false },
+    { "module": "OrdersModule", "token": "PAYMENT_GATEWAY", "implementation": "CardGateway", "exported": false },
+    { "module": "OrdersModule", "token": "ORDER_LIMIT", "implementation": "useFactory", "exported": false }
+  ]
+}
