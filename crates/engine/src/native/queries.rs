@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use knockon_protocol::{Confirmation, Location, Problem};
 use serde_json::{Value, json};
@@ -111,7 +112,7 @@ impl CodeEngine for NativeEngine {
         version: &Version,
         files: &[PathBuf],
         cancel: &Cancel,
-    ) -> Result<Vec<Option<Syntax>>, EngineError> {
+    ) -> Result<Vec<Option<Arc<Syntax>>>, EngineError> {
         self.read_syntax(version, files, cancel)
     }
 
@@ -194,7 +195,9 @@ impl CodeEngine for NativeEngine {
             &json!({ "changes": messages }),
         )?;
         self.update_shortened(changes)?;
-        self.wait_for_server()
+        self.wait_for_server()?;
+        self.forget_members(changes);
+        Ok(())
     }
 }
 

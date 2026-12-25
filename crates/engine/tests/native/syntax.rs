@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use knockon_engine::native::NativeEngine;
 use knockon_engine::{Cancel, CodeEngine, Kind, Node, Syntax, Version};
@@ -18,7 +19,7 @@ fn project(name: &str, files: &[(&str, &str)]) -> (PathBuf, NativeEngine) {
     (root, engine)
 }
 
-fn read(engine: &NativeEngine, version: &Version, file: PathBuf) -> Option<Syntax> {
+fn read(engine: &NativeEngine, version: &Version, file: PathBuf) -> Option<Arc<Syntax>> {
     let found = engine.syntax(version, &[file], &Cancel::default());
     found.unwrap().remove(0)
 }
@@ -171,4 +172,22 @@ fn names_lead_to_what_they_stand_for_in_each_version() {
         then.iter().map(Option::as_deref).collect::<Vec<_>>(),
         [shop, limit, None]
     );
+}
+
+#[test]
+fn syntax_is_read_again_only_when_the_text_is_new() {
+    let (root, engine) = project("same-text", &[("a.ts", "const a = 1;\n")]);
+    let now = || read(&engine, &Version::default(), root.join("a.ts")).unwrap();
+    let first = now();
+    assert!(Arc::ptr_eq(&first, &now()));
+    let version = Version {
+        texts: [(root.join("a.ts"), "const b = 1;\n".to_owned())].into(),
+        missing: vec![root.join("gone.ts")],
+    };
+    let other = read(&engine, &version, root.join("a.ts")).unwrap();
+    assert_eq!(other.root().unwrap().text(), "const b = 1;\n");
+    assert!(Arc::ptr_eq(&first, &now()));
+    assert!(read(&engine, &version, root.join("gone.ts")).is_none());
+    fs::write(root.join("a.ts"), "const c = 1;\n").unwrap();
+    assert_eq!(now().root().unwrap().text(), "const c = 1;\n");
 }

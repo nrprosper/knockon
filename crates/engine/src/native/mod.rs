@@ -16,6 +16,7 @@ mod rpc;
 mod scratch;
 mod symbols;
 mod syntax;
+mod trees;
 mod uri;
 mod versions;
 

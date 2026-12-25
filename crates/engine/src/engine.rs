@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use knockon_protocol::{Confirmation, Location, OutlineSymbol, Problem, Symbol};
 
@@ -152,7 +153,7 @@ pub trait CodeEngine: Send + Sync {
         version: &Version,
         files: &[PathBuf],
         cancel: &Cancel,
-    ) -> Result<Vec<Option<Syntax>>, EngineError>;
+    ) -> Result<Vec<Option<Arc<Syntax>>>, EngineError>;
 
     /// Finds out what names stand for. Each file comes with offsets in UTF-16 units.
     fn origins(

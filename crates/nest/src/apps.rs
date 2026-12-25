@@ -61,8 +61,9 @@ pub fn read(values: &Values<'_>, files: &[PathBuf]) -> Result<Vec<App>, EngineEr
             let method = method.text();
             is_served |= method == "listen";
             if STARTS.contains(&method.as_str()) {
-                let owner = values.of(&call.with(owner))?;
-                let is_nest = matches!(&owner, Value::Library { name, .. } if ["NestFactory", "CommandFactory"].contains(&name.as_str()));
+                let is_nest = file.imports.get(&owner.text()).is_some_and(|import| {
+                    ["NestFactory", "CommandFactory"].contains(&import.name.as_str())
+                });
                 let first = call.node().arguments().first().copied();
                 starts.extend(first.filter(|_| is_nest).map(|first| call.with(first)));
             } else {

@@ -159,12 +159,44 @@ impl<'a> Project<'a> {
         }
     }
 
-    pub(super) fn ask(&self, method: &str, details: Value) -> Result<Value, EngineError> {
+    fn ask(&self, method: &str, details: Value) -> Result<Value, EngineError> {
+        let params = self.params(details);
+        self.engine.api.request(method, &params, self.cancel)
+    }
+
+    /// Asks many questions at once. A question that fails gives nothing.
+    pub(super) fn ask_all(
+        &self,
+        method: &str,
+        details: Vec<Value>,
+    ) -> Result<Vec<Value>, EngineError> {
+        const TOGETHER: usize = 200;
+        let mut answers = Vec::with_capacity(details.len());
+        let mut details = details.into_iter().peekable();
+        while details.peek().is_some() {
+            let questions = details.by_ref().take(TOGETHER);
+            let requests: Vec<_> = questions
+                .map(|details| json!({ "method": method, "params": self.params(details) }))
+                .collect();
+            let asked = requests.len();
+            let params = json!({ "requests": requests });
+            let mut found = self
+                .engine
+                .api
+                .request("batchRequests", &params, self.cancel)?;
+            for number in 0..asked {
+                answers.push(found["responses"][number]["result"].take());
+            }
+        }
+        Ok(answers)
+    }
+
+    fn params(&self, details: Value) -> Value {
         let mut params = self.names.clone();
         if let (Value::Object(params), Value::Object(details)) = (&mut params, details) {
             params.extend(details);
         }
-        self.engine.api.request(method, &params, self.cancel)
+        params
     }
 
     /// Returns nothing when the project doesn't include the file.

@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use knockon_engine::{Cancel, CodeEngine, EngineError, Kind, Node, Origin, Syntax, Version};
 use knockon_git::{GitError, Repository};
@@ -53,7 +54,7 @@ fn is_test(root: &Path, file: &Path) -> bool {
 #[derive(Debug)]
 pub struct File {
     pub path: PathBuf,
-    syntax: Syntax,
+    syntax: Arc<Syntax>,
     pub imports: HashMap<String, Import>,
 }
 
@@ -66,8 +67,15 @@ pub struct Import {
     offset: u32,
 }
 
+impl Import {
+    /// Nest's own names mean the same everywhere, so nobody has to look them up.
+    fn is_nest(&self) -> bool {
+        self.module.starts_with("@nestjs/")
+    }
+}
+
 impl File {
-    fn new(path: PathBuf, syntax: Syntax) -> Self {
+    fn new(path: PathBuf, syntax: Arc<Syntax>) -> Self {
         let mut file = Self {
             path,
             syntax,
@@ -138,26 +146,41 @@ impl File {
 
     /// Imports that matter here. Services import much more than Nest looks at.
     fn wanted(&self) -> Vec<u32> {
+        let classes: Vec<_> = self
+            .nodes()
+            .filter(|node| node.kind() == Kind::Class)
+            .collect();
         let is_module = self.imports.values().any(|import| {
             import.module.starts_with("@nestjs/")
                 && ["Module", "DynamicModule", "NestFactory"].contains(&import.name.as_str())
         });
-        if is_module {
-            return self.imports.values().map(|import| import.offset).collect();
+        let imports = self.imports.values().filter(|import| !import.is_nest());
+        if is_module || classes.is_empty() {
+            return imports.map(|import| import.offset).collect();
         }
-        let kinds = [
-            Kind::Decorator,
-            Kind::Extends,
-            Kind::Parameter,
-            Kind::Property,
-        ];
-        let around = self.nodes().filter(|node| kinds.contains(&node.kind()));
+        let around = classes.into_iter().flat_map(looked_at);
         let names = around.flat_map(Node::within);
         let names = names.filter(|node| node.kind() == Kind::Name);
         let names: HashSet<_> = names.map(Node::text).collect();
         let imports = names.iter().filter_map(|name| self.imports.get(name));
+        let imports = imports.filter(|import| !import.is_nest());
         imports.map(|import| import.offset).collect()
     }
+}
+
+/// The parts of a class that Nest reads: decorators, its base, and what it's created with.
+fn looked_at(class: Node<'_>) -> Vec<Node<'_>> {
+    let mut found = Vec::new();
+    for part in class.listed() {
+        let decorators = part.listed().filter(|part| part.kind() == Kind::Decorator);
+        let decorators: Vec<_> = decorators.collect();
+        match part.kind() {
+            Kind::Decorator | Kind::Extends | Kind::Constructor => found.push(part),
+            Kind::Property if !decorators.is_empty() => found.push(part),
+            _ => found.extend(decorators),
+        }
+    }
+    found
 }
 
 /// What an imported name leads to.
@@ -251,6 +274,12 @@ impl<'a> Code<'a> {
     }
 
     pub fn target(&self, file: &File, import: &Import) -> Result<Target, EngineError> {
+        if import.is_nest() {
+            return Ok(Target::Library {
+                package: package(&import.module).to_owned(),
+                name: import.name.clone(),
+            });
+        }
         let key = (file.path.clone(), import.offset);
         if !self.origins.borrow().contains_key(&key) {
             let all = file.imports.values().map(|import| import.offset);

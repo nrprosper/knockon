@@ -1,42 +1,20 @@
-//! Reads syntax trees, and finds out what the names in them stand for.
+//! Finds out what the names in the code stand for.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::thread;
 
 use serde_json::{Value, json};
 
 use super::answers::items;
 use super::engine::NativeEngine;
-use super::syntax::Tree;
 use super::versions::{Project, read_name};
-use crate::{Cancel, EngineError, Origin, Syntax, Version};
+use crate::{Cancel, EngineError, Origin, Version};
 
 /// The flag of a symbol that only stands for another one, such as an import.
 const ALIAS: u64 = 1 << 21;
 
 impl NativeEngine {
-    pub(super) fn read_syntax(
-        &self,
-        version: &Version,
-        files: &[PathBuf],
-        cancel: &Cancel,
-    ) -> Result<Vec<Option<Syntax>>, EngineError> {
-        let read = files.iter().map(|file| {
-            let text = match version.texts.get(file) {
-                Some(text) => text.clone(),
-                None if version.missing.contains(file) => return Ok(None),
-                None => match std::fs::read(file) {
-                    Ok(text) => String::from_utf8_lossy(&text).into_owned(),
-                    Err(_) => return Ok(None),
-                },
-            };
-            let params = json!({ "fileName": file, "sourceText": text, "options": {} });
-            let answer = self.api.request("createSourceFile", &params, cancel)?;
-            Ok(Tree::read(&answer).map(|tree| tree.with_text(&text)))
-        });
-        read.collect()
-    }
-
     pub(super) fn find_origins(
         &self,
         version: &Version,
@@ -47,47 +25,53 @@ impl NativeEngine {
             .iter()
             .map(|(_, offsets)| vec![None; offsets.len()])
             .collect();
-        let files: Vec<_> = names.iter().map(|(file, _)| file.clone()).collect();
-        for (config, files) in self.by_config(&files) {
-            let files: HashSet<_> = files.into_iter().collect();
-            self.in_version(version, &config, cancel, |project| {
-                let mut known = HashMap::new();
-                for ((file, offsets), found) in names.iter().zip(&mut found) {
-                    if files.contains(file) && !offsets.is_empty() {
-                        let details = json!({ "file": file, "positions": offsets });
-                        let symbols = project.ask("getSymbolsAtPositions", details)?;
-                        for (symbol, found) in items(&symbols).zip(found) {
-                            *found = origin(project, symbol, &mut known)?;
-                        }
-                    }
-                }
-                Ok(())
-            })?;
-        }
+        let files = names.iter().filter(|(_, offsets)| !offsets.is_empty());
+        let files: Vec<_> = files.map(|(file, _)| file.clone()).collect();
+        let mut asked: Vec<Asked<'_>> = names.iter().zip(&mut found).collect();
+        thread::scope(|scope| {
+            let mut threads = Vec::new();
+            for (config, files) in self.by_config(&files) {
+                let files: HashSet<_> = files.into_iter().collect();
+                let is_inside = |asked: &mut Asked<'_>| files.contains(&asked.0.0);
+                let inside: Vec<_> = asked.extract_if(.., is_inside).collect();
+                threads.push(scope.spawn(move || {
+                    self.in_version(version, &config, cancel, |project| fill(project, inside))
+                }));
+            }
+            let mut threads = threads.into_iter();
+            threads.try_for_each(|thread| thread.join().unwrap_or(Err(EngineError::Stopped)))
+        })?;
         Ok(found)
     }
 }
 
-/// Many files import the same thing, so each symbol is followed only once.
-fn origin(
-    project: &Project<'_>,
-    symbol: &Value,
-    known: &mut HashMap<String, Option<Origin>>,
-) -> Result<Option<Origin>, EngineError> {
-    if symbol["flags"]
-        .as_u64()
-        .is_none_or(|flags| flags & ALIAS == 0)
-    {
-        return Ok(declared(symbol));
+/// The names of one file, and the room for their origins.
+type Asked<'a> = (&'a (PathBuf, Vec<u32>), &'a mut Vec<Option<Origin>>);
+
+/// Follows the imports among the names, and writes down where each one is declared.
+fn fill(project: &Project<'_>, asked: Vec<Asked<'_>>) -> Result<(), EngineError> {
+    let questions = asked
+        .iter()
+        .map(|((file, offsets), _)| json!({ "file": file, "positions": offsets }));
+    let answers = project.ask_all("getSymbolsAtPositions", questions.collect())?;
+    let (mut imports, mut waiting) = (Vec::new(), Vec::new());
+    // A file can fail without an answer, so each file keeps to its own.
+    for ((_, places), symbols) in asked.into_iter().zip(&answers) {
+        for (place, symbol) in places.iter_mut().zip(items(symbols)) {
+            let flags = symbol["flags"].as_u64().unwrap_or_default();
+            if flags & ALIAS == 0 {
+                *place = declared(symbol);
+            } else {
+                imports.push(json!({ "symbol": symbol["reference"] }));
+                waiting.push(place);
+            }
+        }
     }
-    let key = symbol["reference"].to_string();
-    if let Some(origin) = known.get(&key) {
-        return Ok(origin.clone());
+    let answers = project.ask_all("getAliasedSymbol", imports)?;
+    for (place, symbol) in waiting.into_iter().zip(&answers) {
+        *place = declared(symbol);
     }
-    let details = json!({ "symbol": symbol["reference"] });
-    let origin = declared(&project.ask("getAliasedSymbol", details)?);
-    known.insert(key, origin.clone());
-    Ok(origin)
+    Ok(())
 }
 
 fn declared(symbol: &Value) -> Option<Origin> {
