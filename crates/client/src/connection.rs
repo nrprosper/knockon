@@ -6,10 +6,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use knockon_protocol::{
-    ClientMessage, Endpoint, FrameDecoder, PROTOCOL_VERSION, ProtocolVersion, ServerMessage, encode,
+    ClientMessage, Endpoint, FrameDecoder, PROTOCOL_VERSION, ProtocolVersion, Query, Response,
+    ServerMessage, encode,
 };
 
 const START_TIMEOUT: Duration = Duration::from_secs(5);
+const LAUNCH_AGAIN: Duration = Duration::from_secs(1);
 const RETRY_EVERY: Duration = Duration::from_millis(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -65,24 +67,18 @@ fn run(
     queued: Receiver<ClientMessage>,
     on_event: &impl Fn(ClientEvent),
 ) -> io::Result<()> {
-    let mut stream = connect(endpoint, launch)?;
-    stream.write_all(&frame(&ClientMessage::Hello {
-        version: PROTOCOL_VERSION,
-        client,
-    })?)?;
-
-    let mut incoming = Incoming::new(stream.try_clone()?);
-    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
-    match incoming.next()? {
-        Some(ServerMessage::Welcome { version, pid, root }) => {
-            on_event(ClientEvent::Connected { root, pid, version });
-        }
-        Some(ServerMessage::Rejected { version, reason }) => {
-            let message = format!("{reason} (daemon {version}, client {PROTOCOL_VERSION})");
-            return Err(io::Error::other(message));
-        }
-        _ => return Err(io::Error::other("the daemon did not answer the handshake")),
+    let mut greeted = greet(endpoint, &client, launch)?;
+    if greeted.version.minor < PROTOCOL_VERSION.minor && greeted.stop_if_alone()? {
+        greeted = greet(endpoint, &client, launch)?;
     }
+    let Greeted {
+        stream,
+        mut incoming,
+        version,
+        pid,
+        root,
+    } = greeted;
+    on_event(ClientEvent::Connected { root, pid, version });
     stream.set_read_timeout(None)?;
 
     thread::spawn(move || write_queued(stream, &queued));
@@ -90,6 +86,64 @@ fn run(
         on_event(ClientEvent::Message(message));
     }
     Ok(())
+}
+
+/// A daemon that answered the handshake.
+struct Greeted {
+    stream: UnixStream,
+    incoming: Incoming,
+    version: ProtocolVersion,
+    pid: u32,
+    root: PathBuf,
+}
+
+fn greet(endpoint: &Endpoint, client: &str, launch: &LaunchDaemon) -> io::Result<Greeted> {
+    let mut stream = connect(endpoint, launch)?;
+    stream.write_all(&frame(&ClientMessage::Hello {
+        version: PROTOCOL_VERSION,
+        client: client.to_owned(),
+    })?)?;
+    let mut incoming = Incoming::new(stream.try_clone()?);
+    stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    match incoming.next()? {
+        Some(ServerMessage::Welcome { version, pid, root }) => Ok(Greeted {
+            stream,
+            incoming,
+            version,
+            pid,
+            root,
+        }),
+        Some(ServerMessage::Rejected { version, reason }) => {
+            let message = format!("{reason} (daemon {version}, client {PROTOCOL_VERSION})");
+            Err(io::Error::other(message))
+        }
+        _ => Err(io::Error::other("the daemon did not answer the handshake")),
+    }
+}
+
+impl Greeted {
+    /// After an update the old daemon may still run. It is replaced unless another window needs it.
+    fn stop_if_alone(&mut self) -> io::Result<bool> {
+        let query = Query::Status;
+        self.stream
+            .write_all(&frame(&ClientMessage::Request { id: 0, query })?)?;
+        let clients = loop {
+            match self.incoming.next()? {
+                Some(ServerMessage::Response {
+                    response: Response::Status { clients, .. },
+                    ..
+                }) => break clients,
+                Some(_) => {}
+                None => return Ok(true),
+            }
+        };
+        if clients > 1 {
+            return Ok(false);
+        }
+        self.stream.write_all(&frame(&ClientMessage::Shutdown)?)?;
+        while self.incoming.next()?.is_some() {}
+        Ok(true)
+    }
 }
 
 fn write_queued(mut stream: UnixStream, queued: &Receiver<ClientMessage>) {
@@ -108,10 +162,18 @@ fn connect(endpoint: &Endpoint, launch: &LaunchDaemon) -> io::Result<UnixStream>
     }
     launch()?;
     let deadline = Instant::now() + START_TIMEOUT;
+    let mut launched = Instant::now();
     loop {
         match UnixStream::connect(&endpoint.socket) {
             Ok(stream) => return Ok(stream),
-            Err(_) if Instant::now() < deadline => thread::sleep(RETRY_EVERY),
+            Err(_) if Instant::now() < deadline => {
+                thread::sleep(RETRY_EVERY);
+                // A daemon that is just stopping still holds the lock, and the new one gave up.
+                if launched.elapsed() >= LAUNCH_AGAIN {
+                    launch()?;
+                    launched = Instant::now();
+                }
+            }
             Err(error) => {
                 let log = endpoint.log.display();
                 return Err(io::Error::new(

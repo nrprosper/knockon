@@ -1,16 +1,21 @@
 use knockon_protocol::IndexState;
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::text::Span;
 
-use crate::app::{App, Connection};
-use crate::theme;
+use crate::app::{App, Connection, Message, Page, Tab};
+use crate::dialogs::hints;
+use crate::screens::{Focus, distance};
+use crate::text::printable;
+use crate::theme::Theme;
+use crate::widgets::{fill, padded, row};
 
-const KEYS: [(&str, &str); 3] = [("?", "help"), ("Esc", "close"), ("q", "quit")];
+const ROOM_FOR_PROJECT: u16 = 110;
+/// What the keys on the right of the footer take, with a gap.
+const ROOM_FOR_REST: usize = 28;
 
-pub fn draw(frame: &mut Frame, app: &App) {
+pub fn draw(frame: &mut Frame, app: &mut App, theme: &Theme) {
     let [header, body, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
@@ -18,167 +23,212 @@ pub fn draw(frame: &mut Frame, app: &App) {
     ])
     .areas(frame.area());
 
-    let title = Line::from(vec![
-        Span::styled(" knockon ", theme::TITLE),
-        Span::styled(app.project.as_str(), theme::MUTED),
-    ]);
-    frame.render_widget(title, header);
-    let (text, style) = status(app);
-    frame.render_widget(
-        Line::styled(format!("{text} "), style).alignment(Alignment::Right),
-        header,
-    );
-
-    frame.render_widget(Block::bordered().border_style(theme::MUTED), body);
-    draw_welcome(frame, body);
-    frame.render_widget(key_hints(), footer);
-    if app.shows_help {
-        draw_help(frame, body);
+    fill(frame, frame.area(), theme.base);
+    draw_header(frame, header, app, theme);
+    let is_loading = !matches!(app.index, IndexState::Ready { .. });
+    match (app.pages.last_mut(), app.tab) {
+        (Some(Page::Blame(page)), _) => page.draw(frame, body, app.now, theme),
+        (Some(Page::Code(page)), _) => page.draw(frame, body, &app.root, theme),
+        (Some(Page::Places(page)), _) => page.draw(frame, body, &app.root, theme),
+        (Some(Page::Preview(page)), _) => page.draw(frame, body, &app.root, theme),
+        (Some(Page::Signature(page)), _) => page.draw(frame, body, theme),
+        (Some(Page::Run), _) => app.run.draw(frame, body, &app.root, theme),
+        (_, Tab::Changes) => app.changes.draw(frame, body, theme),
+        (_, Tab::History) => app.history.draw(frame, body, app.now, theme),
+        (_, Tab::Branches) => app.branches.draw(frame, body, app.now, theme),
+        (_, Tab::Problems) => app.problems.draw(frame, body, &app.root, is_loading, theme),
+        (_, Tab::Impact) => app.impact.draw(frame, body, &app.root, is_loading, theme),
+        (_, Tab::Nest) => app.nest.draw(frame, body, &app.root, is_loading, theme),
+        (_, Tab::Run) => app.run.draw(frame, body, &app.root, theme),
+    }
+    if let Some(finder) = &mut app.finder {
+        finder.draw(frame, body, is_loading, theme);
+    }
+    draw_footer(frame, footer, app, theme);
+    if let Some(dialog) = &app.dialog {
+        dialog.draw(frame, body, theme);
     }
 }
 
-fn status(app: &App) -> (String, Style) {
-    match (&app.connection, &app.index) {
-        (Connection::Connecting, _) => ("connecting".to_owned(), theme::BUSY),
-        (Connection::Lost { reason }, _) => (format!("disconnected: {reason}"), theme::BAD),
-        (_, IndexState::Starting) => ("starting".to_owned(), theme::BUSY),
-        (_, IndexState::Indexing { done, total }) => {
-            (format!("indexing {done}/{total} projects"), theme::BUSY)
-        }
-        (_, IndexState::Ready { files, .. }) => (format!("ready, {files} files"), theme::GOOD),
-        (_, IndexState::Failed { reason }) => (format!("failed: {reason}"), theme::BAD),
+fn draw_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    fill(frame, area, theme.bar);
+    let right = state(app, area.width, theme);
+    let width = |spans: &[Span]| spans.iter().map(Span::width).sum::<usize>();
+    let mut left = tabs(app, true, theme);
+    if width(&left) + width(&right) >= usize::from(area.width) {
+        left = tabs(app, false, theme);
     }
+    frame.render_widget(row(left, right, area.width), area);
 }
 
-fn draw_welcome(frame: &mut Frame, body: Rect) {
-    let area = centered(body, 44, 1);
-    let text = Line::styled("Changed files will appear here.", theme::MUTED);
-    frame.render_widget(text.alignment(Alignment::Center), area);
-}
-
-fn draw_help(frame: &mut Frame, body: Rect) {
-    let lines: Vec<_> = KEYS
-        .iter()
-        .map(|(key, action)| {
-            Line::from(vec![
-                Span::styled(format!(" {key:<5}"), theme::KEY),
-                Span::raw(*action),
-            ])
-        })
-        .collect();
-    let area = centered(body, 24, 5);
-    frame.render_widget(Clear, area);
-    frame.render_widget(
-        Paragraph::new(lines).block(Block::bordered().title(" Keys ")),
-        area,
-    );
-}
-
-fn key_hints() -> Line<'static> {
-    let hints = KEYS
-        .iter()
-        .filter(|(key, _)| *key != "Esc")
-        .flat_map(|(key, action)| {
-            [
-                Span::styled(format!(" {key} "), theme::KEY),
-                Span::styled(*action, theme::MUTED),
-            ]
-        });
-    Line::from_iter(hints)
-}
-
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
-    let (width, height) = (width.min(area.width), height.min(area.height));
-    Rect {
-        x: area.x + (area.width - width) / 2,
-        y: area.y + (area.height - height) / 2,
-        width,
-        height,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use knockon_client::ClientEvent;
-    use knockon_protocol::{PROTOCOL_VERSION, ServerMessage};
-    use ratatui::Terminal;
-    use ratatui::backend::TestBackend;
-    use ratatui::crossterm::event::{KeyCode, KeyEvent};
-
-    use super::*;
-    use crate::event::AppEvent;
-
-    fn app(events: impl IntoIterator<Item = AppEvent>) -> App {
-        let mut app = App::new("nest-sample".to_owned());
-        events.into_iter().for_each(|event| app.handle(event));
-        app
-    }
-
-    fn screen(app: &App, width: u16, height: u16) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| draw(frame, app)).unwrap();
-        terminal.backend().to_string()
-    }
-
-    fn connected() -> AppEvent {
-        let (root, version) = ("/work/nest-sample".into(), PROTOCOL_VERSION);
-        AppEvent::Daemon(ClientEvent::Connected {
-            root,
-            pid: 1,
-            version,
-        })
-    }
-
-    fn index(state: IndexState) -> AppEvent {
-        AppEvent::Daemon(ClientEvent::Message(ServerMessage::Index { state }))
-    }
-
-    #[test]
-    fn first_frame_needs_no_daemon() {
-        insta::assert_snapshot!(screen(&app([]), 60, 10));
-    }
-
-    #[test]
-    fn shows_indexing_progress() {
-        let app = app([
-            connected(),
-            index(IndexState::Indexing { done: 3, total: 12 }),
-        ]);
-        insta::assert_snapshot!(screen(&app, 60, 10));
-    }
-
-    #[test]
-    fn shows_help_over_a_ready_project() {
-        let help = AppEvent::Key(KeyEvent::from(KeyCode::Char('?')));
-        let app = app([
-            connected(),
-            index(IndexState::Ready {
-                files: 24,
-                millis: 300,
-            }),
-            help,
-        ]);
-        insta::assert_snapshot!(screen(&app, 60, 10));
-    }
-
-    #[test]
-    fn survives_a_tiny_terminal() {
-        let help = AppEvent::Key(KeyEvent::from(KeyCode::Char('?')));
-        let app = app([help]);
-        for (width, height) in [(1, 1), (3, 2), (10, 4)] {
-            screen(&app, width, height);
-        }
-    }
-
-    #[test]
-    fn a_lost_daemon_is_shown_and_keys_still_work() {
-        let lost = ClientEvent::Disconnected {
-            reason: "gone".to_owned(),
+/// Without room for all names, only the open one has its name.
+fn tabs(app: &App, has_room: bool, theme: &Theme) -> Vec<Span<'static>> {
+    let mut spans = vec![Span::styled(" knockon  ", theme.accent)];
+    for (key, name, count, tab) in [
+        ("1", "Changes", app.changes.count(), Tab::Changes),
+        ("2", "History", 0, Tab::History),
+        ("3", "Branches", 0, Tab::Branches),
+        ("4", "Problems", app.problems.count(), Tab::Problems),
+        ("5", "Impact", app.impact.count(), Tab::Impact),
+        ("6", "Nest", app.nest.count(), Tab::Nest),
+        ("7", "Run", app.run.count(), Tab::Run),
+    ] {
+        let is_open = app.tab == tab;
+        let (key_style, style) = if is_open {
+            let open = theme.selected.patch(theme.strong);
+            (theme.selected.patch(theme.muted), open)
+        } else {
+            (theme.faint, theme.muted)
         };
-        let quit = AppEvent::Key(KeyEvent::from(KeyCode::Char('q')));
-        let app = app([connected(), AppEvent::Daemon(lost), quit]);
+        let has_name = has_room || is_open;
+        spans.push(Span::styled(format!(" {key} "), key_style));
+        spans.push(Span::styled(if has_name { name } else { "" }, style));
+        let count_style = match tab {
+            Tab::Problems | Tab::Impact | Tab::Nest => style.patch(theme.bad),
+            Tab::Run => style.patch(theme.accent),
+            Tab::Changes | Tab::History | Tab::Branches => style,
+        };
+        let count = match (count, has_name) {
+            (0, true) => " ".to_owned(),
+            (0, false) => String::new(),
+            (count, true) => format!(" {count} "),
+            (count, false) => format!("{count} "),
+        };
+        spans.push(Span::styled(count, count_style));
+    }
+    spans
+}
 
-        assert!(screen(&app, 60, 10).contains("disconnected: gone"));
-        assert!(app.should_quit);
+fn state(app: &App, width: u16, theme: &Theme) -> Vec<Span<'static>> {
+    let mut right = Vec::new();
+    if width >= ROOM_FOR_PROJECT {
+        let project = printable(app.project.as_bytes());
+        right.push(Span::styled(format!("{project}  "), theme.muted));
+    }
+    if let Some(head) = &app.head {
+        let name = match (&head.branch, &head.commit) {
+            (Some(branch), _) => printable(branch.as_bytes()),
+            (None, Some(commit)) => format!("at {}", commit.get(..8).unwrap_or(commit)),
+            (None, None) => String::new(),
+        };
+        right.push(Span::raw(name));
+        if let Some(upstream) = &head.upstream {
+            right.extend(distance(upstream.ahead, upstream.behind, theme));
+        }
+        right.push(Span::raw("   "));
+    }
+    let (text, style) = status(app, theme);
+    right.push(Span::styled(text, style));
+    right.push(Span::raw(" "));
+    right
+}
+
+fn status(app: &App, theme: &Theme) -> (String, Style) {
+    match (&app.connection, &app.index) {
+        (Connection::Connecting, _) => ("connecting".to_owned(), theme.muted),
+        (Connection::Lost { reason }, _) => (format!("disconnected: {reason}"), theme.bad),
+        (_, IndexState::Starting) => ("starting".to_owned(), theme.warn),
+        (_, IndexState::Indexing { done, total }) => {
+            (format!("indexing {done}/{total} projects"), theme.warn)
+        }
+        (_, IndexState::Ready { .. }) => ("ready".to_owned(), theme.good),
+        (_, IndexState::Failed { reason }) => (format!("failed: {reason}"), theme.bad),
+    }
+}
+
+fn draw_footer(frame: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    fill(frame, area, theme.bar);
+    let area = padded(area);
+    let left = match &app.message {
+        Some(Message::Done(text)) => vec![Span::styled(printable(text.as_bytes()), theme.good)],
+        Some(Message::Problem(text)) => vec![Span::styled(printable(text.as_bytes()), theme.bad)],
+        None => {
+            let mut keys = keys(app);
+            // Half a hint helps nobody.
+            while hints(&keys, theme).width() + ROOM_FOR_REST > usize::from(area.width) {
+                if keys.pop().is_none() {
+                    break;
+                }
+            }
+            hints(&keys, theme).spans
+        }
+    };
+    let right = if app.finder.is_some() || app.is_typing() {
+        Vec::new()
+    } else {
+        hints(&[("f", "find"), ("?", "keys"), ("q", "quit")], theme).spans
+    };
+    frame.render_widget(row(left, right, area.width), area);
+}
+
+/// The few keys that matter most right now. The rest is behind `?`.
+fn keys(app: &App) -> Vec<(&'static str, &'static str)> {
+    if let Some(finder) = &app.finder {
+        return finder.hints();
+    }
+    match app.pages.last() {
+        Some(Page::Blame(page)) if page.shows_commit() => {
+            return vec![("n", "next change"), ("esc", "back")];
+        }
+        Some(Page::Blame(_)) => {
+            return vec![("enter", "open commit"), ("e", "edit"), ("esc", "back")];
+        }
+        Some(Page::Code(_)) => {
+            return vec![
+                ("enter", "definition"),
+                ("u", "usages"),
+                ("i", "implementations"),
+                ("e", "edit"),
+                ("esc", "back"),
+                ("R", "rename"),
+                ("M", "move"),
+                ("P", "parameters"),
+                ("t", "test"),
+                ("o", "outline"),
+            ];
+        }
+        Some(Page::Places(_)) => {
+            return vec![("enter", "open code"), ("e", "edit"), ("esc", "back")];
+        }
+        Some(Page::Preview(page)) => return page.hints(),
+        Some(Page::Signature(page)) => return page.hints(),
+        Some(Page::Run) => return app.run.hints(),
+        None => {}
+    }
+    let space = app.changes.space_action().map(|action| ("space", action));
+    match (app.tab, app.changes.focus, app.history.focus) {
+        (Tab::Changes, Focus::List, _) => {
+            let rest = [
+                ("c", "commit"),
+                ("tab", "diff"),
+                ("e", "edit"),
+                ("b", "blame"),
+            ];
+            space
+                .map(|space| [space].into_iter().chain(rest).collect())
+                .unwrap_or_default()
+        }
+        (Tab::Changes, Focus::Detail, _) => {
+            let rest = [
+                ("enter", "open code"),
+                ("n", "next"),
+                ("e", "edit"),
+                ("tab", "files"),
+            ];
+            space.into_iter().chain(rest).collect()
+        }
+        (Tab::History, _, Focus::List) => vec![("enter", "open commit")],
+        (Tab::History, _, Focus::Detail) => vec![
+            ("enter", "open code"),
+            ("n", "next change"),
+            ("b", "blame"),
+            ("e", "edit"),
+            ("tab", "commits"),
+        ],
+        (Tab::Problems, ..) => app.problems.hints(),
+        (Tab::Impact, ..) => app.impact.hints(),
+        (Tab::Nest, ..) => app.nest.hints(),
+        (Tab::Run, ..) => app.run.hints(),
+        (Tab::Branches, ..) => vec![("enter", "switch"), ("N", "new branch")],
     }
 }

@@ -41,6 +41,37 @@ jobs:
           sudo apt-get install --yes strace
           scripts/check-promises.sh
 
+  desktop:
+    name: Desktop app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.23.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+          key: desktop-${{ hashFiles('desktop/Cargo.lock', 'rust-toolchain.toml') }}
+      - run: scripts/install-desktop-libraries.sh
+      - run: scripts/fetch-engine.sh
+      - run: pnpm --dir fixtures/nest-sample install --ignore-workspace --frozen-lockfile --ignore-scripts
+      - run: cargo fmt --check
+        working-directory: desktop
+      - run: cargo clippy --all-targets --features measure,driver --locked -- -D warnings
+        working-directory: desktop
+      # The tests of the window start the real daemon.
+      - run: cargo build --package knockon --locked
+      - run: cargo test --locked
+        working-directory: desktop
+
   dependencies:
     name: Licences, advisories, banned crates
     runs-on: ubuntu-24.04
@@ -50,6 +81,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: desktop/Cargo.toml
 
   engines:
     name: Compare engines on the fixture

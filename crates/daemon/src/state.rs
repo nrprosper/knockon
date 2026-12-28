@@ -1,17 +1,26 @@
 use std::collections::HashMap;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use knockon_engine::CodeEngine;
-use knockon_protocol::{IndexState, ServerMessage};
+use knockon_protocol::{IndexState, ProtocolVersion, ServerMessage};
+
+use crate::edits::Edits;
+use crate::refactors::Refactors;
+use crate::trust::Trust;
 
 type SessionId = u64;
 
 /// Everything the sessions, the engine thread and the watcher share.
 pub struct Shared {
+    pub root: PathBuf,
+    pub trust: Trust,
+    pub refactors: Refactors,
+    pub edits: Edits,
     inner: Mutex<Inner>,
 }
 
@@ -25,13 +34,18 @@ struct Inner {
 }
 
 struct Session {
+    version: ProtocolVersion,
     outgoing: Sender<ServerMessage>,
     stream: UnixStream,
 }
 
 impl Shared {
-    pub fn new() -> Self {
+    pub fn new(root: PathBuf, trust: Trust, refactors: Refactors, edits: Edits) -> Self {
         Self {
+            root,
+            trust,
+            refactors,
+            edits,
             inner: Mutex::new(Inner {
                 index: IndexState::Starting,
                 engine: None,
@@ -43,7 +57,12 @@ impl Shared {
         }
     }
 
-    pub fn join(&self, stream: UnixStream, outgoing: Sender<ServerMessage>) -> SessionId {
+    pub fn join(
+        &self,
+        version: ProtocolVersion,
+        stream: UnixStream,
+        outgoing: Sender<ServerMessage>,
+    ) -> SessionId {
         let mut inner = self.lock();
         inner.next_session += 1;
         inner.idle_since = None;
@@ -51,7 +70,12 @@ impl Shared {
         let _ = outgoing.send(ServerMessage::Index {
             state: inner.index.clone(),
         });
-        inner.sessions.insert(id, Session { outgoing, stream });
+        let session = Session {
+            version,
+            outgoing,
+            stream,
+        };
+        inner.sessions.insert(id, session);
         id
     }
 
@@ -71,6 +95,15 @@ impl Shared {
             });
         }
         inner.index = state;
+    }
+
+    pub fn announce_change(&self) {
+        // Version 1.0 disconnects when it hears something new.
+        for session in self.lock().sessions.values() {
+            if session.version.minor >= 1 {
+                let _ = session.outgoing.send(ServerMessage::WorkspaceChanged);
+            }
+        }
     }
 
     pub fn set_engine(&self, engine: Arc<dyn CodeEngine>) {

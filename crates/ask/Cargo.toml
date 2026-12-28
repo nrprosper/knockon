@@ -1,0 +1,18 @@
+[package]
+name = "knockon-ask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+knockon-client.workspace = true
+knockon-git.workspace = true
+knockon-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

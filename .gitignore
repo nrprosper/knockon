@@ -1,5 +1,6 @@
 # Build output, the downloaded engine, benchmark repos and results
 /target/
+/desktop/target/
 node_modules/
 dist/
 *.tsbuildinfo

@@ -4,6 +4,8 @@ use std::{fmt, io};
 pub enum EngineError {
     Cancelled,
     NotReady,
+    /// The user hasn't agreed to run the project's own TypeScript.
+    NotAllowed,
     Stopped,
     InvalidPosition(String),
     Io(io::Error),
@@ -15,6 +17,9 @@ impl fmt::Display for EngineError {
         match self {
             Self::Cancelled => formatter.write_str("the query was cancelled"),
             Self::NotReady => formatter.write_str("the project is still being indexed"),
+            Self::NotAllowed => {
+                formatter.write_str("the project's own TypeScript isn't allowed to run")
+            }
             Self::Stopped => formatter.write_str("the code engine stopped"),
             Self::InvalidPosition(reason) => write!(formatter, "invalid position: {reason}"),
             Self::Io(error) => write!(formatter, "the code engine failed: {error}"),

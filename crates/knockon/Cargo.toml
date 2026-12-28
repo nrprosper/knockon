@@ -8,14 +8,19 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+knockon-ask.workspace = true
+knockon-cli.workspace = true
 knockon-client.workspace = true
 knockon-daemon.workspace = true
 knockon-engine.workspace = true
+knockon-mcp.workspace = true
 knockon-protocol.workspace = true
+knockon-run.workspace = true
 knockon-tui.workspace = true
 rustix = { workspace = true, features = ["process"] }
 
 [dev-dependencies]
+rustix = { workspace = true, features = ["event", "fs", "pty", "termios"] }
 serde_json.workspace = true
 
 [lints]

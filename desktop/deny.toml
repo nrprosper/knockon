@@ -1,0 +1,31 @@
+# The app has its own list, because the window toolkit brings more packages and licences.
+[graph]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = ["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0", "ISC", "MIT", "MPL-2.0", "Unicode-3.0", "Zlib"]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+# The app makes no network calls either.
+deny = [
+  "curl",
+  "hyper",
+  "isahc",
+  "native-tls",
+  "openssl",
+  "quinn",
+  "reqwest",
+  "rustls",
+  "tungstenite",
+  "ureq",
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

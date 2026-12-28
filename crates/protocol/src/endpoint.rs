@@ -8,6 +8,8 @@ pub struct Endpoint {
     pub socket: PathBuf,
     pub lock: PathBuf,
     pub log: PathBuf,
+    /// A name for the project that is safe in a file name.
+    pub name: String,
 }
 
 impl Endpoint {
@@ -19,6 +21,7 @@ impl Endpoint {
             lock: directory.join(format!("{name}.lock")),
             log: directory.join(format!("{name}.log")),
             directory,
+            name,
         }
     }
 }

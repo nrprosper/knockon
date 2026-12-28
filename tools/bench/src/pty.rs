@@ -85,12 +85,21 @@ impl Terminal {
 
     /// Waits for a complete frame that contains `text`, and returns when it arrived.
     pub fn frame_with(&mut self, text: &str) -> io::Result<Instant> {
+        self.frame_with_any(&[text])
+    }
+
+    pub fn next_frame(&mut self) -> io::Result<Instant> {
+        self.frame_with_any(&["\x1b"])
+    }
+
+    pub fn frame_with_any(&mut self, texts: &[&str]) -> io::Result<Instant> {
         let deadline = Instant::now() + TIMEOUT;
         let mut arrived = Instant::now();
         loop {
             while let Some(end) = find(&self.pending, FRAME_END) {
                 let frame: Vec<_> = self.pending.drain(..end + FRAME_END.len()).collect();
-                if find(&frame, text.as_bytes()).is_some() {
+                let is_wanted = |text: &&str| find(&frame, text.as_bytes()).is_some();
+                if texts.iter().any(is_wanted) {
                     return Ok(arrived);
                 }
             }
@@ -104,7 +113,7 @@ impl Terminal {
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     return Err(io::Error::other(format!(
-                        "no frame showed {text:?} in time"
+                        "no frame showed {texts:?} in time"
                     )));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
@@ -131,6 +140,14 @@ impl Terminal {
             thread::sleep(Duration::from_millis(1));
         }
         Ok(())
+    }
+}
+
+// A failed benchmark must not leave the program running.
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 

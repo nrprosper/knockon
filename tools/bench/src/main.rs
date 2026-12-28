@@ -1,10 +1,21 @@
 //! Measures the performance targets against the real binary.
 
+mod agents;
+mod code;
+mod connection;
+mod copies;
+mod disk;
+mod edits;
 mod fake_daemon;
+mod git;
+mod impact;
 mod interface;
 mod memory;
+mod nest;
 mod pty;
+mod refactor;
 mod report;
+mod run;
 mod symbols;
 mod usages;
 
@@ -14,7 +25,7 @@ use std::{env, io};
 
 use report::Report;
 
-const HELP: &str = "Usage: knockon-bench <ui | usages> <PROJECT> [--json FILE]";
+const HELP: &str = "Usage: knockon-bench <ui | git | usages | code | problems | impact | copies | nest | refactor | run | agents> <PROJECT> [--json FILE]";
 
 fn main() -> ExitCode {
     match run() {
@@ -43,6 +54,15 @@ fn run() -> io::Result<bool> {
     let mut report = Report::default();
     match what.as_str() {
         "ui" => interface::measure(&project, &mut report)?,
+        "git" => git::measure(&project, &mut report)?,
+        "code" => code::measure(&project, &mut report)?,
+        "impact" => impact::measure(&project, &mut report)?,
+        "copies" => copies::measure(&project, &mut report)?,
+        "nest" => nest::measure(&project, &mut report)?,
+        "refactor" => refactor::measure(&project, &mut report)?,
+        "agents" => agents::measure(&project, &mut report)?,
+        "run" => run::measure(&project, &mut report)?,
+        "problems" => code::measure_problems(&project, &mut report)?,
         "usages" => usages::measure(&project, &mut report)?,
         _ => return Err(io::Error::other(HELP)),
     }

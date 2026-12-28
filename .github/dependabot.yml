@@ -12,6 +12,18 @@ updates:
       crates:
         update-types: [minor, patch]
 
+  - package-ecosystem: cargo
+    directory: /desktop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build(deps)
+    groups:
+      desktop:
+        update-types: [minor, patch]
+
   - package-ecosystem: npm
     directory: /tools/engine-compare
     schedule:
