@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "knockon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-ask",
  "knockon-cli",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-ask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-client",
  "knockon-git",
@@ -623,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-client",
  "knockon-git",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-ask",
  "knockon-protocol",
@@ -643,14 +643,14 @@ dependencies = [
 
 [[package]]
 name = "knockon-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-protocol",
 ]
 
 [[package]]
 name = "knockon-daemon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-client",
  "knockon-engine",
@@ -665,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-protocol",
  "serde_json",
@@ -673,11 +673,11 @@ dependencies = [
 
 [[package]]
 name = "knockon-git"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "knockon-impact"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-engine",
  "knockon-git",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-ask",
  "knockon-protocol",
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-nest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-engine",
  "knockon-git",
@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-refactor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-engine",
  "knockon-git",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-run"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustix",
  "serde",
@@ -738,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-tui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "insta",
  "knockon-client",

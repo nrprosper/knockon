@@ -4182,7 +4182,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "knockon-ask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-client",
  "knockon-git",
@@ -4193,14 +4193,14 @@ dependencies = [
 
 [[package]]
 name = "knockon-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "knockon-protocol",
 ]
 
 [[package]]
 name = "knockon-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "agent-client-protocol",
  "gpui-kit",
@@ -4214,11 +4214,11 @@ dependencies = [
 
 [[package]]
 name = "knockon-git"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "knockon-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4226,7 +4226,7 @@ dependencies = [
 
 [[package]]
 name = "knockon-run"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rustix",
  "serde",
