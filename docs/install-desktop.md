@@ -20,7 +20,7 @@ Most desktops have all of it already. With an NVIDIA card, use the driver from N
 
 ## 2. Install the app
 
-The first release with ready-made programs is the one after 0.1.0. Until it is on the [releases page](https://github.com/nrprosper/knockon/releases), [build from source](#build-from-source).
+Every release from 0.2.0 on has ready-made programs. If the [releases page](https://github.com/nrprosper/knockon/releases) has no such version yet, [build from source](#build-from-source).
 
 The program needs glibc 2.39 or newer, which `ldd --version` shows. Ubuntu 24.04, Debian 13 and Fedora 40 have it, and so do later versions. On an older system, build from source.
 

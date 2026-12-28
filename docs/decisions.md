@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what was chosen, why, and what would change it. Results of the finished daemon are in [benchmarks.md](benchmarks.md).
 
+## 2026-12-28: Look for an editor when none is set
+
+**Problem.** On a desktop where neither `$VISUAL` nor `$EDITOR` is set, `e` in the terminal version only explained how to set one. The desktop app already found WebStorm there by itself.
+
+**Decision.** The terminal version now looks for the same known editors, and says which one it opens. `$VISUAL` and `$EDITOR` still come first. This replaces the planned config setting, because knockon has no config file and those two variables already are one.
+
+**Without a screen**, for example over SSH, no window can open. knockon then explains how to set `$EDITOR`, as before.
+
 ## 2026-12-25: Small edits in the app, larger ones in your own editor
 
 **Decision.** The desktop app can edit a file, in the project or in an agent's copy. It has highlighting, search, undo and error marks, but no completion and no list of files. For more, a button opens the same line in the user's own editor.

@@ -4,7 +4,7 @@ You need Linux on x86-64 and Git. To install the desktop app too, follow [its gu
 
 ## Download
 
-The first release with ready-made programs is the one after 0.1.0. Until it is on the [releases page](https://github.com/nrprosper/knockon/releases), [build from source](#build-from-source).
+Every release from 0.2.0 on has ready-made programs. If the [releases page](https://github.com/nrprosper/knockon/releases) has no such version yet, [build from source](#build-from-source).
 
 The program needs glibc 2.39 or newer, which `ldd --version` shows. Ubuntu 24.04, Debian 13 and Fedora 40 have it, and so do later versions. On an older system, build from source.
 
@@ -42,11 +42,17 @@ You need Git, [rustup](https://rustup.rs) and a C compiler (`sudo apt install bu
 ```sh
 git clone https://github.com/nrprosper/knockon && cd knockon
 scripts/fetch-engine.sh          # downloads the pinned TypeScript engine, once
-cargo build --release
+cargo build --release --package knockon
 target/release/knockon ~/code/my-nest-app
 ```
 
-To install that build, run `scripts/package.sh terminal`, which also needs `jq`. Then do step 2 in `target/packages`.
+To install that build:
+
+```sh
+mkdir -p ~/.local/lib/knockon ~/.local/bin
+cp -r target/release/knockon target/engine ~/.local/lib/knockon/
+ln -sf ~/.local/lib/knockon/knockon ~/.local/bin/
+```
 
 ## Connect a coding agent
 

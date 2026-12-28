@@ -6,23 +6,23 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 
 ![Two edits, the ten errors they cause, and the routes and tests that run them](docs/images/impact.png)
 
-> **Status: early development.** Every phase below is written, and the last ones are being reviewed. Ready-made programs come with the first release after 0.1.0.
+> **Status: every phase below is done.** knockon is young, so expect rough edges and please [report them](https://github.com/nrprosper/knockon/issues).
 
 ## Roadmap
 
 | Phase | What you get | Status |
 |---|---|---|
 | 0. Spike | Daemon, protocol, empty interface, engine choice, benchmarks | Done |
-| 1. Git | Changed files, diffs, stage, commit, log, branches, blame | In review |
-| 2. Intelligence | File and symbol search, definition, usages, type errors | In review |
-| 3. Impact | Usages, new type errors and affected tests for each change | In review |
-| 4. NestJS | Module graph, DI providers, routes, guards | In review |
-| 5. Refactoring | Rename, move, change signature | In review |
-| 6. Run | Scripts, tests, terminal panes | In review |
-| 7. Agents | CLI and MCP server for coding agents | In review |
-| Desktop app | Claude works in a copy, and you see what it breaks | In review |
-| 8. Side by side | Several agents, each in a copy, sharing one engine | In review |
-| 9. Small edits | Edit a file in the desktop app, or open it in your editor | In review |
+| 1. Git | Changed files, diffs, stage, commit, log, branches, blame | Done |
+| 2. Intelligence | File and symbol search, definition, usages, type errors | Done |
+| 3. Impact | Usages, new type errors and affected tests for each change | Done |
+| 4. NestJS | Module graph, DI providers, routes, guards | Done |
+| 5. Refactoring | Rename, move, change signature | Done |
+| 6. Run | Scripts, tests, terminal panes | Done |
+| 7. Agents | CLI and MCP server for coding agents | Done |
+| Desktop app | Claude works in a copy, and you see what it breaks | Done |
+| 8. Side by side | Several agents, each in a copy, sharing one engine | Done |
+| 9. Small edits | Edit a file in the desktop app, or open it in your editor | Done |
 
 ## Promises
 
@@ -32,12 +32,55 @@ knockon is a terminal IDE for TypeScript and NestJS on Linux. It connects Git to
 
 ## Install
 
-There are two versions, and they share one engine. Use either or both, on Linux x86-64:
+There are two versions, and they share one engine. Both need Linux on x86-64 and Git. The downloads also need glibc 2.39 or newer, as in Ubuntu 24.04, Debian 13 and Fedora 40.
 
-| Version | For | Guide |
-|---|---|---|
-| Terminal | Reading, checking and refactoring code with the keyboard, and answering coding agents | [Install the terminal version](docs/install-terminal.md) |
-| Desktop | Giving Claude a task and seeing what its work breaks before you accept it | [Install the desktop app](docs/install-desktop.md) |
+### Terminal version
+
+**Download** it, from version 0.2.0 on:
+
+```sh
+cd "$(mktemp -d)"
+curl -fLO https://github.com/nrprosper/knockon/releases/latest/download/knockon-linux-x64.tar.gz
+curl -fLO https://github.com/nrprosper/knockon/releases/latest/download/knockon-linux-x64.tar.gz.sha256
+sha256sum --check knockon-linux-x64.tar.gz.sha256
+
+mkdir -p ~/.local/lib ~/.local/bin
+tar -xzf knockon-linux-x64.tar.gz -C ~/.local/lib
+ln -sf ~/.local/lib/knockon/knockon ~/.local/bin/
+```
+
+**Or build it** with [rustup](https://rustup.rs) and a C compiler:
+
+```sh
+git clone https://github.com/nrprosper/knockon && cd knockon
+scripts/fetch-engine.sh                  # the pinned TypeScript engine, once
+cargo build --release --package knockon
+
+mkdir -p ~/.local/lib/knockon ~/.local/bin
+cp -r target/release/knockon target/engine ~/.local/lib/knockon/
+ln -sf ~/.local/lib/knockon/knockon ~/.local/bin/
+```
+
+Then open a project with `knockon ~/code/my-nest-app`. If your shell can't find `knockon`, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.bashrc` or `~/.zshrc`. How to update and remove it: [the whole guide](docs/install-terminal.md).
+
+### Desktop app
+
+It gives Claude a task and shows what its work breaks before you accept it. The download holds the terminal version too:
+
+```sh
+cd "$(mktemp -d)"
+curl -fLO https://github.com/nrprosper/knockon/releases/latest/download/knockon-desktop-linux-x64.tar.gz
+curl -fLO https://github.com/nrprosper/knockon/releases/latest/download/knockon-desktop-linux-x64.tar.gz.sha256
+sha256sum --check knockon-desktop-linux-x64.tar.gz.sha256
+
+mkdir -p ~/.local/lib ~/.local/bin
+tar -xzf knockon-desktop-linux-x64.tar.gz -C ~/.local/lib
+ln -sf ~/.local/lib/knockon/knockon ~/.local/lib/knockon/knockon-desktop ~/.local/bin/
+
+npm install --global --prefix ~/.local --ignore-scripts --omit=optional @agentclientprotocol/claude-agent-acp@0.119.2
+```
+
+The last command installs the adapter for Claude, which needs Node.js 22 and Claude Code. System packages, building it yourself and what to do when it doesn't start: [the whole guide](docs/install-desktop.md).
 
 ![The desktop app: Claude's changes in the middle, and what they break on the right](docs/images/desktop.png)
 
@@ -197,7 +240,7 @@ In a file, `h` and `l` move from name to name:
 
 **Type errors** in the files you changed show up by themselves. `a` on the problems screen checks the whole project. knockon finds errors with TypeScript 7 and can confirm them with the version your project uses. That runs code from the project's `node_modules`, so knockon asks once per project first.
 
-**Your editor** comes from `$VISUAL`, then `$EDITOR`. Terminal editors such as Neovim, Helix and nano take over the screen until you close them. VS Code, Cursor, Zed, Sublime Text and the JetBrains editors open beside it.
+**Your editor** comes from `$VISUAL`, then `$EDITOR`. If you set neither, knockon looks for a known one with a window, such as WebStorm or VS Code. Terminal editors such as Neovim, Helix and nano take over the screen until you close them. VS Code, Cursor, Zed, Sublime Text and the JetBrains editors open beside it.
 
 **Colours** follow your terminal when it says whether it is light or dark. To choose, set `KNOCKON_THEME` to `light` or `dark`.
 
