@@ -57,11 +57,19 @@ pub struct Editor {
 
 impl Editor {
     /// The user's editor: `$VISUAL`, then `$EDITOR`.
-    pub fn from_environment() -> Option<Self> {
+    fn from_environment() -> Option<Self> {
         ["VISUAL", "EDITOR"]
             .iter()
             .filter_map(|name| env::var(name).ok())
             .find_map(|value| Self::parse(&value))
+    }
+
+    /// The editor for a program in a terminal. Over SSH there is no screen for a window.
+    pub fn for_terminal() -> Option<Self> {
+        let has_screen = ["WAYLAND_DISPLAY", "DISPLAY"]
+            .iter()
+            .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
+        Self::from_environment().or_else(|| Self::with_window().filter(|_| has_screen))
     }
 
     /// An editor with a window of its own: the user's, or else one that is installed.

@@ -42,6 +42,17 @@ impl Session {
     }
 
     fn open(name: &str, editor: &str, files: &[(&str, &str)], has_daemon: bool) -> Self {
+        Self::open_as(name, files, has_daemon, |knockon, folder| {
+            knockon.env("EDITOR", folder.join(editor));
+        })
+    }
+
+    fn open_as(
+        name: &str,
+        files: &[(&str, &str)],
+        has_daemon: bool,
+        set_up: impl FnOnce(&mut Command, &Path),
+    ) -> Self {
         let folder = shared::new_folder(name);
         let project = folder.join("project");
         let git = Command::new("git")
@@ -63,11 +74,12 @@ impl Session {
         }
 
         let (controller, terminal) = shared::open_terminal();
-        let child = shared::knockon(&folder)
+        let mut knockon = shared::knockon(&folder);
+        knockon.env_remove("VISUAL").env_remove("EDITOR");
+        set_up(&mut knockon, &folder);
+        let child = knockon
             .arg(&project)
             .env("SHELL", "/bin/sh")
-            .env("EDITOR", folder.join(editor))
-            .env_remove("VISUAL")
             .stdin(Stdio::from(terminal.try_clone().unwrap()))
             .stdout(Stdio::from(terminal.try_clone().unwrap()))
             .stderr(Stdio::from(terminal))
@@ -150,6 +162,52 @@ fn an_editor_gets_every_key_and_then_gives_the_screen_back() {
     session.press("quit q ? 1 2 3\n");
     session.wait_for("a.ts");
     assert_eq!(fs::read_to_string(typed).unwrap(), "quit q ? 1 2 3\n");
+    session.press("q");
+    assert!(Session::exit(&mut session.child).success());
+    fs::remove_dir_all(&session.folder).unwrap();
+}
+
+/// Opens a project for somebody who set no editor and has WebStorm.
+fn without_an_editor(name: &str, screen: &str) -> Session {
+    let mut session = Session::open_as(name, &[("a.ts", "export {};\n")], false, |knockon, at| {
+        let programs = at.join("programs");
+        fs::create_dir_all(&programs).unwrap();
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" > '{}'\n",
+            at.join("opened").display()
+        );
+        fs::write(programs.join("webstorm"), script).unwrap();
+        let executable = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(programs.join("webstorm"), executable).unwrap();
+        let path = format!("{}:/usr/bin:/bin", programs.display());
+        knockon.env("PATH", path).env("DISPLAY", screen);
+        knockon.env_remove("WAYLAND_DISPLAY");
+    });
+    session.wait_for("a.ts");
+    session.press("e");
+    session
+}
+
+#[test]
+fn finds_an_installed_editor_when_none_is_set() {
+    let mut session = without_an_editor("found-editor", ":0");
+    session.wait_for("in WebStorm");
+    let opened = session.folder.join("opened");
+    let deadline = Instant::now() + WAIT;
+    while !fs::read_to_string(&opened).is_ok_and(|text| text.contains("project/a.ts")) {
+        assert!(Instant::now() < deadline, "WebStorm never got the file");
+        thread::sleep(Duration::from_millis(10));
+    }
+    session.press("q");
+    assert!(Session::exit(&mut session.child).success());
+    fs::remove_dir_all(&session.folder).unwrap();
+}
+
+#[test]
+fn opens_no_window_without_a_screen() {
+    let mut session = without_an_editor("no-screen", "");
+    session.wait_for("set $EDITOR");
+    assert!(!session.folder.join("opened").exists());
     session.press("q");
     assert!(Session::exit(&mut session.child).success());
     fs::remove_dir_all(&session.folder).unwrap();

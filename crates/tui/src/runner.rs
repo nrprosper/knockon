@@ -204,7 +204,7 @@ impl Runner<'_> {
             self.app.message = Some(Message::Problem(text));
             return Ok(());
         }
-        let Some(editor) = Editor::from_environment() else {
+        let Some(editor) = Editor::for_terminal() else {
             self.app.message = Some(Message::Problem(missing_editor().to_string()));
             return Ok(());
         };
@@ -213,6 +213,8 @@ impl Runner<'_> {
         if editor.needs_terminal() {
             return self.lend_terminal(command, false);
         }
+        let text = format!("Opening {} in {}", file.display(), editor.name());
+        self.app.message = Some(Message::Done(text));
         self.open_alongside(command);
         Ok(())
     }
